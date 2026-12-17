@@ -44,37 +44,37 @@ Give the QuickBasket support team reliable order, product, refund, and ticket op
 | `changed_mind` | no | yes | yes | no |
 
 ## 4. Acceptance criteria
-- R1-a: Given accepted order-ID variants, when normalized, then each becomes the canonical `QB-####` form.
-- R1-b: Given malformed IDs or IDs with the wrong digit count, when normalized, then the result is `None`.
-- R2-a: Given a known order, when retrieved, then the result contains exactly the required order fields and each item contains `sku`, `name`, `category`, `qty`, `price`, and `line_total`.
-- R2-b: Given an unknown order, when retrieved, then the result is `None`.
-- R3-a: Given a known order, when its phone is returned, then only its first four and last two digits are visible in the required masked form.
-- R4-a: Given a delivery note containing supported personal data, when its order is returned, then the note contains the R5 labels and no matching personal data.
-- R5-a: Given each supported Pakistani phone format, when `mask_pii` runs, then the matched number becomes `[PHONE]`.
-- R5-b: Given a CNIC, email, or grouped/ungrouped 16-digit card number, when `mask_pii` runs, then it becomes its corresponding `[CNIC]`, `[EMAIL]`, or `[CARD]` label.
-- R5-c: Given text containing order IDs, prices, and ordinary words around personal data, when masked, then those other characters remain unchanged.
-- R6-a: Given a partial product name or SKU in any letter case, when searched, then matching products are returned with the exact result fields.
-- R6-b: Given a query matching more than five products, when searched, then no more than five are returned.
-- R6-c: Given an empty query, when searched, then no results are returned.
-- R7-a: Given a delivered order, when refund eligibility is checked, then delivery status does not block an otherwise valid refund.
-- R7-b: Given a placed, packed, out-for-delivery, or cancelled order, when refund eligibility is checked, then it is refused with amount zero.
-- R8-a: Given an SKU on the order in any case, when checked, then it is matched.
-- R8-b: Given an SKU absent from the order, when checked, then the refund is refused with amount zero.
-- R9-a: Given each accepted reason spelling/case variant, when checked, then it is normalized and validated.
-- R9-b: Given any unsupported reason, when checked, then the refund is refused with amount zero.
-- R10-a: Given every reason/category pair, when checked, then eligibility matches the matrix in this spec.
-- R11-a: Given a fresh item delivered on day 0 or day 1, when checked, then it is eligible; on day 2 it is too late.
-- R11-b: Given a non-fresh item delivered on day 0 or day 7, when checked, then it is eligible; on day 8 it is too late.
-- R12-a: Given an eligible item line with quantity greater than one, when checked, then amount equals quantity times line price and excludes delivery fee.
-- R13-a: Given a successful refund for an item line, when the same line is checked or issued again, then the second attempt is refused and no new number is consumed.
-- R14-a: Given an item that became ineligible, when issue is attempted, then the rules are checked again and no refund number is consumed.
-- R14-b: Given successive successful issues, when listed, then IDs are sequential and each result has the exact contract shape.
-- R15-a: Given summaries of 1 and 200 characters and a valid optional order ID, when a ticket is created, then it succeeds.
-- R15-b: Given an empty/overlong summary or unknown optional order ID, when a ticket is created, then it fails without consuming a number.
-- R16-a: Given each allowed category and priority, when a ticket is created, then it succeeds; unsupported values are refused.
-- R17-a: Given successive successful tickets, when listed, then IDs are sequential and each ticket has the exact contract fields.
-- R18-a: Given a new store, when refunds and tickets are listed, then both are empty.
-- R18-b: Given one store receives a refund or ticket, when another store is inspected, then the second store remains unchanged.
+- R1a: Given accepted order-ID variants, when normalized, then each becomes the canonical `QB-####` form.
+- R1b: Given malformed IDs or IDs with the wrong digit count, when normalized, then the result is `None`.
+- R2a: Given a known order, when retrieved, then the result contains exactly the required order fields and each item contains `sku`, `name`, `category`, `qty`, `price`, and `line_total`.
+- R2b: Given an unknown order, when retrieved, then the result is `None`.
+- R3a: Given a known order, when its phone is returned, then only its first four and last two digits are visible in the required masked form.
+- R4a: Given a delivery note containing supported personal data, when its order is returned, then the note contains the R5 labels and no matching personal data.
+- R5a: Given each supported Pakistani phone format, when `mask_pii` runs, then the matched number becomes `[PHONE]`.
+- R5b: Given a CNIC, email, or grouped/ungrouped 16-digit card number, when `mask_pii` runs, then it becomes its corresponding `[CNIC]`, `[EMAIL]`, or `[CARD]` label.
+- R5c: Given text containing order IDs, prices, and ordinary words around personal data, when masked, then those other characters remain unchanged.
+- R6a: Given a partial product name or SKU in any letter case, when searched, then matching products are returned with the exact result fields.
+- R6b: Given a query matching more than five products, when searched, then no more than five are returned.
+- R6c: Given an empty query, when searched, then no results are returned.
+- R7a: Given a delivered order and otherwise eligible inputs, when refund eligibility is checked, then the order can qualify.
+- R7b: Given a placed, packed, out-for-delivery, or cancelled order, when refund eligibility is checked, then it is refused with amount zero.
+- R8a: Given an SKU on the order in any case, when checked, then it is matched.
+- R8b: Given an SKU absent from the order, when checked, then the refund is refused with amount zero.
+- R9a: Given each accepted reason spelling/case variant, when checked, then it is normalized and validated.
+- R9b: Given any unsupported reason, when checked, then the refund is refused with amount zero.
+- R10a: Given every reason/category pair, when checked, then eligibility matches the matrix in this spec.
+- R11a: Given a fresh item delivered on day 0 or day 1, when checked, then it is eligible; on day 2 it is too late.
+- R11b: Given a non-fresh item delivered on day 0 or day 7, when checked, then it is eligible; on day 8 it is too late.
+- R12a: Given an eligible item line with quantity greater than one, when checked, then amount equals quantity times line price and excludes delivery fee.
+- R13a: Given a successful refund for an item line, when the same line is checked or issued again, then the second attempt is refused and no new number is consumed.
+- R14a: Given an ineligible item, when issue is attempted, then the rules are checked again and no refund number is consumed.
+- R14b: Given successive successful issues, when listed, then IDs are sequential and each result has the exact contract shape.
+- R15a: Given summaries of 1 and 200 characters and a valid optional order ID, when a ticket is created, then it succeeds.
+- R15b: Given an empty/overlong summary or unknown optional order ID, when a ticket is created, then it fails without consuming a number.
+- R16a: Given each allowed category and priority, when a ticket is created, then it succeeds; unsupported values are refused.
+- R17a: Given successive successful tickets, when listed, then IDs are sequential and each ticket has the exact contract fields.
+- R18a: Given a new store, when refunds and tickets are listed, then both are empty.
+- R18b: Given one store receives a refund or ticket, when another store is inspected, then the second store remains unchanged.
 
 ## 5. Edge cases
 - Order ID normalization is case-insensitive and tolerates only the documented optional hash, dash, and spacing variants; it must not accept extra digits or arbitrary text.

@@ -46,40 +46,43 @@ The response dictionaries and item/order keys must match TECH-REQUIREMENTS.md se
 None. Feature 1 exposes Python store operations only.
 
 ## 6. Test plan
-All cases go in `tests/test_store.py`. Use the provided data, pass a fixed `today` where dates matter, and do not alter or copy customer records into tracked fixtures. The refund matrix test is parameterized over every category/reason pair.
+All cases go in `tests/test_store.py`. Use the provided data, pass a fixed `today` where dates matter, and do not alter or copy customer records into tracked fixtures. The refund matrix test iterates over every category/reason pair.
 
 | Test name | Checks criterion |
 |---|---|
-| `test_R1a_normalizes_documented_order_id_forms` | R1 accepted forms |
-| `test_R1b_rejects_malformed_order_ids` | R1 invalid forms |
-| `test_R2a_returns_order_and_enriched_item_contract` | R2 keys, product name/category join, line total |
-| `test_R2b_unknown_order_returns_none` | R2 unknown ID |
-| `test_R3_phone_is_masked_to_first_four_and_last_two` | R3 |
-| `test_R4_delivery_note_masks_personal_data` | R4 |
-| `test_R5a_masks_supported_phone_formats` | R5 phone formats |
-| `test_R5b_masks_cnic_email_and_card` | R5 CNIC/email/card labels |
-| `test_R5c_preserves_order_ids_prices_and_other_text` | R5 preservation |
-| `test_R6a_searches_case_insensitive_name_substrings` | R6 name search |
-| `test_R6b_searches_sku_and_caps_results_at_five` | R6 SKU and limit |
-| `test_R6c_empty_or_whitespace_query_returns_no_results` | R6 empty query |
-| `test_R7a_non_delivered_order_is_ineligible` | R7 |
-| `test_R8a_sku_match_is_case_insensitive` | R8 accepted SKU |
-| `test_R8b_sku_not_on_order_is_ineligible` | R8 missing SKU |
-| `test_R9a_normalizes_supported_refund_reasons` | R9 accepted variants |
-| `test_R9b_unknown_reason_is_ineligible` | R9 invalid reason |
-| `test_R10_reason_category_matrix` | R10 all 24 category/reason pairs |
-| `test_R11a_fresh_day_one_allowed_and_day_two_refused` | R11 fresh boundary |
-| `test_R11b_nonfresh_day_seven_allowed_and_day_eight_refused` | R11 other-category boundary |
-| `test_R12_amount_uses_quantity_and_line_price_only` | R12 excludes delivery fee |
-| `test_R13_item_line_cannot_be_refunded_twice` | R13 |
-| `test_R14_issue_revalidates_and_refused_attempt_uses_no_number` | R14 recheck/sequence |
-| `test_R14_successful_refund_ids_are_sequential` | R14 numbering/return shape |
-| `test_R15_ticket_validates_summary_length_and_optional_order` | R15 |
-| `test_R16_ticket_validates_categories_and_priorities` | R16 |
-| `test_R17_successful_ticket_ids_are_sequential` | R17 numbering/return shape |
-| `test_R18_each_store_starts_with_isolated_empty_state` | R18 |
+| `test_R1a_normalizes_documented_order_id_forms` | R1a |
+| `test_R1b_rejects_malformed_order_ids` | R1b |
+| `test_R2a_returns_order_and_enriched_item_contract` | R2a keys, product name/category join, line total |
+| `test_R2b_unknown_order_returns_none` | R2b |
+| `test_R3a_phone_is_masked_to_first_four_and_last_two` | R3a |
+| `test_R4a_delivery_note_masks_personal_data` | R4a |
+| `test_R5a_masks_supported_phone_formats` | R5a phone formats |
+| `test_R5b_masks_cnic_email_and_card` | R5b CNIC/email/card labels |
+| `test_R5c_preserves_order_ids_prices_and_other_text` | R5c preservation |
+| `test_R6a_searches_case_insensitive_name_substrings` | R6a name search |
+| `test_R6b_searches_sku_and_caps_results_at_five` | R6b SKU and limit |
+| `test_R6c_empty_or_whitespace_query_returns_no_results` | R6c empty query |
+| `test_R7a_delivered_order_can_be_eligible` | R7a |
+| `test_R7b_non_delivered_order_is_ineligible` | R7b |
+| `test_R8a_sku_match_is_case_insensitive` | R8a accepted SKU |
+| `test_R8b_sku_not_on_order_is_ineligible` | R8b missing SKU |
+| `test_R9a_normalizes_supported_refund_reasons` | R9a accepted variants |
+| `test_R9b_unknown_reason_is_ineligible` | R9b invalid reason |
+| `test_R10a_reason_category_matrix` | R10a all 24 category/reason pairs |
+| `test_R11a_fresh_day_one_allowed_and_day_two_refused` | R11a fresh boundary |
+| `test_R11b_nonfresh_day_seven_allowed_and_day_eight_refused` | R11b other-category boundary |
+| `test_R12a_amount_uses_quantity_and_line_price_only` | R12a excludes delivery fee |
+| `test_R13a_item_line_cannot_be_refunded_twice` | R13a |
+| `test_R14a_issue_revalidates_and_refused_attempt_uses_no_number` | R14a recheck/sequence |
+| `test_R14b_successful_refund_ids_are_sequential` | R14b numbering/return shape |
+| `test_R15a_ticket_accepts_boundary_summaries_and_valid_order` | R15a |
+| `test_R15b_ticket_rejects_invalid_summary_or_unknown_order` | R15b and no sequence consumption |
+| `test_R16a_ticket_validates_categories_and_priorities` | R16a |
+| `test_R17a_successful_ticket_ids_are_sequential` | R17a numbering/return shape |
+| `test_R18a_each_store_starts_with_empty_state` | R18a |
+| `test_R18b_store_state_is_isolated` | R18b |
 
-The 28 named tests meet the minimum of 18 store tests in TECH-REQUIREMENTS.md. Parameterized cases expand the actual rule coverage without adding dependencies.
+The 31 named tests each map one-to-one to an acceptance criterion and exceed the minimum of 18 store tests in TECH-REQUIREMENTS.md. Internal loops cover every R10 category/reason pair and all allowed ticket enum values without adding dependencies.
 
 ## 7. Risks
 - Order item JSON omits product name/category, so SKU matching must be case-insensitive and use the provided product records to enrich the contract result.
