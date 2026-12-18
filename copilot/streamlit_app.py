@@ -9,6 +9,7 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -94,6 +95,57 @@ def format_currency(amount: Any) -> str:
         return f"Rs {int(amount):,}"
     except (TypeError, ValueError):
         return "Rs 0"
+
+
+def format_timestamp(value: Any) -> str:
+    """Format an ISO timestamp for compact staff display."""
+    text = "" if value is None else str(value)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    return parsed.astimezone().strftime("%d %b · %H:%M")
+
+
+def status_label(value: Any) -> str:
+    """Return a readable label for persisted statuses and decisions."""
+    text = "" if value is None else str(value)
+    labels = {
+        "open": "Open",
+        "in_progress": "In progress",
+        "resolved": "Resolved",
+        "closed": "Closed",
+        "approve": "Approved",
+        "reject": "Rejected",
+        "order_status": "Order status",
+        "delivery_problem": "Delivery problem",
+        "product_question": "Product question",
+    }
+    return labels.get(text.casefold(), text.replace("_", " ").title())
+
+
+def _page_header(eyebrow: str, title: str, subtitle: str) -> None:
+    """Render a consistent page heading block."""
+    st.markdown(
+        "<div class='qb-page-head'>"
+        f"<span class='qb-eyebrow'>{html.escape(eyebrow)}</span>"
+        f"<h1>{html.escape(title)}</h1>"
+        f"<p>{html.escape(subtitle)}</p>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _empty_state(icon: str, title: str, message: str) -> None:
+    """Render a useful empty state instead of a bare info line."""
+    st.markdown(
+        "<div class='qb-empty'>"
+        f"<div class='qb-empty-icon'>{html.escape(icon)}</div>"
+        f"<h3>{html.escape(title)}</h3>"
+        f"<p>{html.escape(message)}</p>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def consume_updates(
@@ -287,9 +339,136 @@ def _inject_theme() -> None:
         }
         .qb-muted { color: var(--qb-muted); }
         .qb-danger { color: var(--qb-danger); }
-        @media (max-width: 640px) {
+        .qb-page-head {
+            margin: .2rem 0 1.4rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--qb-border);
+        }
+        .qb-page-head h1 {
+            margin: .25rem 0 .35rem;
+            font-size: clamp(1.65rem, 2.6vw, 2.2rem);
+            line-height: 1.15;
+        }
+        .qb-page-head p {
+            margin: 0;
+            max-width: 70ch;
+            color: var(--qb-muted);
+            font-size: .98rem;
+        }
+        .qb-eyebrow {
+            color: var(--qb-green);
+            font-size: .72rem;
+            font-weight: 800;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+        }
+        .qb-empty {
+            text-align: center;
+            padding: 2.4rem 1.2rem;
+            margin: 1rem 0;
+            border: 1px dashed var(--qb-border);
+            border-radius: 16px;
+            background: rgba(255,255,255,.62);
+        }
+        .qb-empty-icon {
+            width: 3rem;
+            height: 3rem;
+            margin: 0 auto .8rem;
+            display: grid;
+            place-items: center;
+            border-radius: 999px;
+            background: var(--qb-green-soft);
+            font-size: 1.35rem;
+        }
+        .qb-empty h3 { margin: 0 0 .35rem; font-size: 1.05rem; }
+        .qb-empty p { margin: 0 auto; max-width: 46ch; color: var(--qb-muted); font-size: .92rem; }
+        .qb-brand {
+            display: flex;
+            align-items: center;
+            gap: .7rem;
+            padding: .2rem 0 .9rem;
+        }
+        .qb-brand-mark {
+            width: 2.55rem;
+            height: 2.55rem;
+            display: grid;
+            place-items: center;
+            border-radius: 13px;
+            background: rgba(255,255,255,.14);
+            border: 1px solid rgba(255,255,255,.22);
+            font-size: 1.25rem;
+        }
+        .qb-brand-name { font-size: 1.08rem; font-weight: 800; line-height: 1.1; }
+        .qb-brand-sub { font-size: .74rem; opacity: .72; letter-spacing: .04em; }
+        .qb-user {
+            background: rgba(255,255,255,.1);
+            border: 1px solid rgba(255,255,255,.15);
+            border-radius: 12px;
+            padding: .65rem .75rem;
+            margin: .35rem 0 .9rem;
+            font-size: .85rem;
+        }
+        .qb-user strong { display: block; font-size: .9rem; }
+        .qb-user span { opacity: .72; font-size: .76rem; }
+        .qb-auth-hero {
+            padding: 2.4rem 2rem;
+            border-radius: 22px;
+            background:
+                radial-gradient(circle at 15% 15%, rgba(120, 200, 160, .25), transparent 45%),
+                linear-gradient(145deg, #0f5132 0%, #0a3723 100%);
+            color: #f4fbf7;
+            min-height: 28rem;
+        }
+        .qb-auth-hero h1 { color: #fff; margin: .55rem 0 .6rem; font-size: clamp(1.8rem, 3vw, 2.6rem); }
+        .qb-auth-hero p { color: rgba(244,251,247,.78); max-width: 38ch; }
+        .qb-auth-list { margin: 1.4rem 0 0; padding: 0; list-style: none; }
+        .qb-auth-list li { margin: .55rem 0; font-size: .9rem; color: rgba(244,251,247,.9); }
+        .qb-auth-card { padding: .4rem 0 0; }
+        .qb-auth-card h2 { margin: .3rem 0 .25rem; }
+        .qb-section-title {
+            margin: 1.6rem 0 .7rem;
+            font-size: 1.02rem;
+            font-weight: 800;
+            color: var(--qb-ink);
+        }
+        .qb-section-title span { color: var(--qb-muted); font-weight: 500; font-size: .82rem; }
+        .qb-filter-bar {
+            background: var(--qb-surface);
+            border: 1px solid var(--qb-border);
+            border-radius: 16px;
+            padding: 1rem 1rem .35rem;
+            margin-bottom: 1rem;
+        }
+        .qb-chat-meta { color: var(--qb-muted); font-size: .74rem; margin-bottom: .25rem; }
+        .qb-status-note {
+            display: inline-flex;
+            align-items: center;
+            gap: .4rem;
+            padding: .3rem .65rem;
+            border-radius: 999px;
+            background: var(--qb-green-soft);
+            color: var(--qb-green);
+            font-size: .78rem;
+            font-weight: 700;
+        }
+        [data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; }
+        [data-testid="stSidebar"] .stRadio > div { gap: .25rem; }
+        [data-testid="stSidebar"] .stRadio label {
+            border-radius: 10px;
+            padding: .38rem .55rem;
+            transition: background .15s ease;
+        }
+        [data-testid="stSidebar"] .stRadio label:hover { background: rgba(255,255,255,.1); }
+        button:focus-visible, input:focus-visible, textarea:focus-visible {
+            outline: 3px solid #7cc7a5 !important;
+            outline-offset: 2px;
+        }
+        #MainMenu, footer { visibility: hidden; }
+        @media (max-width: 760px) {
             .block-container { padding: 1rem .8rem 2rem; }
             [data-testid="stChatMessage"] { border-radius: 10px; }
+            .qb-auth-hero { min-height: auto; padding: 1.5rem 1.25rem; }
+            .qb-page-head { margin-bottom: 1rem; }
         }
         </style>
         """,
@@ -332,45 +511,71 @@ def _set_query_token(token: str) -> None:
 
 def _login(database: Database) -> None:
     """Render the staff login gate and stop unauthenticated requests."""
-    st.markdown("<div style='max-width:460px;margin:6vh auto 0'>", unsafe_allow_html=True)
-    st.markdown("<span class='qb-pill'>QUICKBASKET SUPPORT</span>", unsafe_allow_html=True)
-    st.title("Staff sign in")
-    st.caption("Authorized staff only. Customer data and refund actions are audited.")
-
-    if not credentials_configured():
-        st.error(
-            "Staff login is not configured. Set STAFF_USERNAME and "
-            "STAFF_PASSWORD_HASH in the environment before using this console."
+    hero, form_column = st.columns([1.05, 1], gap="large")
+    with hero:
+        st.markdown(
+            """
+            <div class="qb-auth-hero">
+              <span class="qb-pill">QUICKBASKET SUPPORT</span>
+              <h1>Support that stays<br/>accountable.</h1>
+              <p>A guarded AI console for orders, products, refunds, and tickets —
+                 with human approval before money moves.</p>
+              <ul class="qb-auth-list">
+                <li>✓ Five store tools with real order data</li>
+                <li>✓ Refunds paused for staff approval</li>
+                <li>✓ PII masking, leak protection, and audit trails</li>
+              </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-        st.stop()
 
-    with st.form("staff_login"):
-        username = st.text_input("Username", autocomplete="username")
-        password = st.text_input("Password", type="password", autocomplete="current-password")
-        submitted = st.form_submit_button("Sign in", width="stretch")
+    with form_column:
+        st.markdown("<div class='qb-auth-card'>", unsafe_allow_html=True)
+        st.markdown("<span class='qb-eyebrow'>STAFF ACCESS</span>", unsafe_allow_html=True)
+        st.title("Staff sign in")
+        st.caption("Authorized staff only. Customer data and refund actions are audited.")
 
-    if submitted:
-        bucket = f"login:{username.strip().lower()}"
-        try:
-            allowed = database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS)
-        except Exception:
-            allowed = False
-        if not allowed:
-            st.error("Too many sign-in attempts. Wait a few minutes and try again.")
-        elif authenticate(username, password):
-            st.session_state.actor = username.strip()
-            record_staff_event(
-                database=database,
-                actor=st.session_state.actor,
-                action="login",
-                target="session",
-                log_path=LOG_PATH,
+        if not credentials_configured():
+            st.error(
+                "Staff login is not configured. Set STAFF_USERNAME and "
+                "STAFF_PASSWORD_HASH in the environment before using this console."
             )
-            st.rerun()
-        else:
-            st.error("Invalid username or password.")
+            st.stop()
 
-    st.markdown("</div>", unsafe_allow_html=True)
+        with st.form("staff_login"):
+            username = st.text_input("Username", autocomplete="username")
+            password = st.text_input(
+                "Password",
+                type="password",
+                autocomplete="current-password",
+            )
+            submitted = st.form_submit_button("Sign in securely", width="stretch")
+
+        if submitted:
+            bucket = f"login:{username.strip().lower()}"
+            try:
+                allowed = database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS)
+            except Exception:
+                allowed = False
+            if not allowed:
+                st.error("Too many sign-in attempts. Wait a few minutes and try again.")
+            elif authenticate(username, password):
+                st.session_state.actor = username.strip()
+                record_staff_event(
+                    database=database,
+                    actor=st.session_state.actor,
+                    action="login",
+                    target="session",
+                    log_path=LOG_PATH,
+                )
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
+
+        st.caption("Need access? Ask the QuickBasket operations lead to configure staff credentials.")
+        st.markdown("</div>", unsafe_allow_html=True)
+
     st.stop()
 
 
@@ -528,12 +733,21 @@ def _handle_chat(
     st.rerun()
 
 
-def _render_thread(thread_id: str) -> None:
-    """Render persisted messages for the active thread."""
-    for message in _database(str(_db_path())).list_messages(thread_id):
+def _render_thread(thread_id: str) -> int:
+    """Render persisted messages for the active thread and return the count."""
+    messages = _database(str(_db_path())).list_messages(thread_id)
+    for message in messages:
         role = "user" if message["role"] == "user" else "assistant"
+        speaker = "You" if role == "user" else "QuickBasket Copilot"
         with st.chat_message(role):
+            st.markdown(
+                "<div class='qb-chat-meta'>"
+                f"{html.escape(speaker)} · {html.escape(format_timestamp(message['created_at']))}"
+                "</div>",
+                unsafe_allow_html=True,
+            )
             st.markdown(display_text(message["content"]))
+    return len(messages)
 
 
 def _render_approval(
@@ -547,7 +761,15 @@ def _render_approval(
     """Render and validate a staff refund decision."""
     requests = pending.get("requests", [])
     st.markdown("<div class='qb-card'>", unsafe_allow_html=True)
+    st.markdown(
+        "<span class='qb-status-note'>ACTION REQUIRED</span>",
+        unsafe_allow_html=True,
+    )
     st.subheader("Refund approval required")
+    st.caption(
+        "A staff decision is required before any money moves. "
+        "The store revalidates every refund rule when approval is recorded."
+    )
     if requests:
         for action in requests:
             arguments = action.get("args", {})
@@ -636,30 +858,59 @@ def _render_dashboard(database: Database) -> None:
     """Render real support statistics and recent audit activity."""
     snapshot = dashboard_snapshot(database, LOG_PATH)
     logs = snapshot["logs"]
-    st.title("Support dashboard")
-    st.caption("Live counts from persisted support records and privacy-safe logs.")
+    _page_header(
+        "OPERATIONS",
+        "Support dashboard",
+        "Live counts from persisted support records and privacy-safe logs.",
+    )
 
+    if snapshot["urgent_tickets"]:
+        st.warning(
+            f"{snapshot['urgent_tickets']} urgent ticket(s) need attention."
+        )
+    elif snapshot["pending_approvals"]:
+        st.info(
+            f"{snapshot['pending_approvals']} refund approval(s) are waiting for staff."
+        )
+    else:
+        st.success("No urgent tickets or pending refund approvals right now.")
+
+    st.markdown(
+        "<div class='qb-section-title'>Support queue <span>· persisted records</span></div>",
+        unsafe_allow_html=True,
+    )
     first, second, third, fourth = st.columns(4)
-    first.metric("Open tickets", snapshot["open_tickets"])
-    second.metric("Urgent tickets", snapshot["urgent_tickets"])
-    third.metric("Refunds approved", snapshot["approved_refunds"])
-    fourth.metric("Approved value", format_currency(snapshot["refund_amount"]))
+    first.metric("Open tickets", snapshot["open_tickets"], help="Open and in-progress tickets")
+    second.metric("Urgent tickets", snapshot["urgent_tickets"], help="Urgent tickets still open")
+    third.metric("Refunds approved", snapshot["approved_refunds"], help="Issued refund transactions")
+    fourth.metric(
+        "Approved value",
+        format_currency(snapshot["refund_amount"]),
+        help="Total amount of approved refunds",
+    )
 
+    st.markdown(
+        "<div class='qb-section-title'>Safety activity <span>· privacy-safe logs</span></div>",
+        unsafe_allow_html=True,
+    )
     fifth, sixth, seventh, eighth = st.columns(4)
     fifth.metric("Chat messages", snapshot["chat_messages"])
-    sixth.metric("Blocked messages", logs["blocked"])
+    sixth.metric("Blocked messages", logs["blocked"], help="Jailbreak and prompt-leak blocks")
     seventh.metric("Tool errors", logs["tool_errors"])
     eighth.metric("Pending approvals", snapshot["pending_approvals"])
 
-    st.subheader("Recent staff actions")
+    st.markdown(
+        "<div class='qb-section-title'>Recent staff actions</div>",
+        unsafe_allow_html=True,
+    )
     audit = database.list_audit(10)
     if audit:
         st.dataframe(
             [
                 {
-                    "Time": row["created_at"],
+                    "Time": format_timestamp(row["created_at"]),
                     "Actor": display_text(row["actor"]),
-                    "Action": display_text(row["action"]),
+                    "Action": status_label(row["action"]),
                     "Target": display_text(row["target"]),
                 }
                 for row in audit
@@ -668,19 +919,43 @@ def _render_dashboard(database: Database) -> None:
             hide_index=True,
         )
     else:
-        st.info("No staff actions have been recorded yet.")
+        _empty_state(
+            "🧾",
+            "No staff actions yet",
+            "Approvals, ticket updates, logins, and logouts will appear here.",
+        )
 
 
 def _render_tickets(database: Database, actor: str) -> None:
     """Render ticket search, filters, and status management."""
-    st.title("Tickets")
-    st.caption("Search and manage tickets created by the support copilot.")
+    _page_header(
+        "QUEUE MANAGEMENT",
+        "Tickets",
+        "Search and manage support tickets created by the copilot.",
+    )
 
-    search = st.text_input("Search tickets", placeholder="Order, summary, or keyword")
-    filter_one, filter_two, filter_three = st.columns(3)
-    category = filter_one.selectbox("Category", ("All",) + TICKET_CATEGORIES)
-    priority = filter_two.selectbox("Priority", ("All",) + TICKET_PRIORITIES)
-    status = filter_three.selectbox("Status", ("All",) + TICKET_STATUSES)
+    with st.container(border=True):
+        search = st.text_input(
+            "Search tickets",
+            placeholder="Order, summary, or keyword",
+            key="ticket_search",
+        )
+        filter_one, filter_two, filter_three = st.columns(3)
+        category = filter_one.selectbox(
+            "Category",
+            ("All",) + TICKET_CATEGORIES,
+            key="ticket_category",
+        )
+        priority = filter_two.selectbox(
+            "Priority",
+            ("All",) + TICKET_PRIORITIES,
+            key="ticket_priority",
+        )
+        status = filter_three.selectbox(
+            "Status",
+            ("All",) + TICKET_STATUSES,
+            key="ticket_status_filter",
+        )
 
     rows = database.list_tickets(
         search=search,
@@ -689,19 +964,43 @@ def _render_tickets(database: Database, actor: str) -> None:
         status=None if status == "All" else status,
     )
     if not rows:
-        st.info("No tickets match the current filters.")
+        _empty_state(
+            "🔎",
+            "No tickets match these filters",
+            "Try a broader search or clear the category, priority, and status filters.",
+        )
+        if st.button("Clear ticket filters", type="secondary"):
+            for key in (
+                "ticket_search",
+                "ticket_category",
+                "ticket_priority",
+                "ticket_status_filter",
+            ):
+                st.session_state.pop(key, None)
+            st.rerun()
         return
+
+    first, second, third = st.columns(3)
+    first.metric("Tickets in view", len(rows))
+    second.metric(
+        "Open",
+        sum(1 for row in rows if row["status"] in {"open", "in_progress"}),
+    )
+    third.metric(
+        "Urgent",
+        sum(1 for row in rows if row["priority"] == "urgent"),
+    )
 
     st.dataframe(
         [
             {
                 "Ticket": row["ticket_id"],
                 "Summary": display_text(row["summary"]),
-                "Category": row["category"],
-                "Priority": row["priority"],
+                "Category": status_label(row["category"]),
+                "Priority": status_label(row["priority"]),
                 "Order": display_text(row["order_id"]),
-                "Status": row["status"],
-                "Created": row["created_at"],
+                "Status": status_label(row["status"]),
+                "Created": format_timestamp(row["created_at"]),
             }
             for row in rows
         ],
@@ -709,14 +1008,19 @@ def _render_tickets(database: Database, actor: str) -> None:
         hide_index=True,
     )
 
-    with st.form("ticket_status"):
-        ticket_id = st.selectbox(
-            "Ticket to update",
-            options=[row["ticket_id"] for row in rows],
-            format_func=lambda value: f"{value} — {next((display_text(row['summary']) for row in rows if row['ticket_id'] == value), '')}",
+    with st.container(border=True):
+        st.markdown(
+            "<div class='qb-section-title'>Update ticket status</div>",
+            unsafe_allow_html=True,
         )
-        new_status = st.selectbox("New status", TICKET_STATUSES)
-        submitted = st.form_submit_button("Update status", width="stretch")
+        with st.form("ticket_status"):
+            ticket_id = st.selectbox(
+                "Ticket to update",
+                options=[row["ticket_id"] for row in rows],
+                format_func=lambda value: f"{value} — {next((display_text(row['summary']) for row in rows if row['ticket_id'] == value), '')}",
+            )
+            new_status = st.selectbox("New status", TICKET_STATUSES)
+            submitted = st.form_submit_button("Update status", width="stretch")
 
     if submitted:
         if not _allow(database, f"ticket-action:{actor}", TICKET_ACTION_LIMIT):
@@ -741,29 +1045,55 @@ def _render_tickets(database: Database, actor: str) -> None:
                 )
                 st.error(str(error))
             else:
-                st.success(f"{ticket_id} updated to {new_status}.")
+                st.success(
+                    f"{ticket_id} updated to {status_label(new_status)}."
+                )
                 st.rerun()
 
 
 def _render_refunds(database: Database) -> None:
     """Render actual refund transactions with filters."""
-    st.title("Refunds")
-    st.caption(
-        "Actual issued refunds. Rejected decisions are recorded in the Audit trail."
+    _page_header(
+        "MONEY MOVEMENT",
+        "Refunds",
+        "Actual issued refunds and staff decisions. Every approval is audited.",
     )
 
-    search = st.text_input("Search refunds", placeholder="Order, SKU, or reason")
-    decision = st.selectbox("Decision", ("All", "approve"))
+    with st.container(border=True):
+        search = st.text_input(
+            "Search refunds",
+            placeholder="Order, SKU, or reason",
+            key="refund_search",
+        )
+        decision = st.selectbox(
+            "Decision",
+            ("All", "approve", "reject"),
+            key="refund_decision",
+        )
+
     rows = database.list_refunds(
         search=search,
         decision=None if decision == "All" else decision,
     )
     if not rows:
-        st.info("No refunds match the current filters.")
+        _empty_state(
+            "💳",
+            "No refunds match these filters",
+            "Approved transactions appear here; rejected decisions remain visible in the Audit trail.",
+        )
+        if st.button("Clear refund filters", type="secondary"):
+            for key in ("refund_search", "refund_decision"):
+                st.session_state.pop(key, None)
+            st.rerun()
         return
 
     approved_total = sum(row["amount"] for row in rows if row["decision"] == "approve")
-    st.metric("Value in current view", format_currency(approved_total))
+    rejected_count = sum(1 for row in rows if row["decision"] == "reject")
+    first, second, third = st.columns(3)
+    first.metric("Transactions in view", len(rows))
+    second.metric("Approved value", format_currency(approved_total))
+    third.metric("Rejected decisions", rejected_count)
+
     st.dataframe(
         [
             {
@@ -772,9 +1102,9 @@ def _render_refunds(database: Database) -> None:
                 "SKU": display_text(row["sku"]),
                 "Reason": display_text(row["reason"]),
                 "Amount": format_currency(row["amount"]),
-                "Decision": row["decision"],
+                "Decision": status_label(row["decision"]),
                 "Staff": display_text(row["actor"]),
-                "Created": row["created_at"],
+                "Created": format_timestamp(row["created_at"]),
             }
             for row in rows
         ],
@@ -785,18 +1115,67 @@ def _render_refunds(database: Database) -> None:
 
 def _render_audit(database: Database) -> None:
     """Render the persisted staff audit trail."""
-    st.title("Audit trail")
-    st.caption("Sensitive staff actions recorded server-side.")
-    rows = database.list_audit(200)
-    if not rows:
-        st.info("No audit records yet.")
+    _page_header(
+        "ACCOUNTABILITY",
+        "Audit trail",
+        "Sensitive staff actions recorded server-side with actor, target, and time.",
+    )
+    all_rows = database.list_audit(200)
+    if not all_rows:
+        _empty_state(
+            "🧾",
+            "No audit records yet",
+            "Approvals, ticket updates, logins, and logouts will be recorded here.",
+        )
         return
+
+    actions = sorted({str(row["action"]) for row in all_rows})
+    with st.container(border=True):
+        search = st.text_input(
+            "Search audit records",
+            placeholder="Actor, action, target, or detail",
+            key="audit_search",
+        )
+        action = st.selectbox(
+            "Action",
+            ("All",) + tuple(actions),
+            key="audit_action",
+        )
+
+    needle = search.strip().casefold()
+    rows = []
+    for row in all_rows:
+        serialized = json.dumps(row["details"], ensure_ascii=False)
+        haystack = " ".join(
+            (str(row["actor"]), str(row["action"]), str(row["target"]), serialized)
+        ).casefold()
+        if needle and needle not in haystack:
+            continue
+        if action != "All" and row["action"] != action:
+            continue
+        rows.append(row)
+
+    if not rows:
+        _empty_state(
+            "🔎",
+            "No audit records match these filters",
+            "Try a broader search or select a different action.",
+        )
+        if st.button("Clear audit filters", type="secondary"):
+            for key in ("audit_search", "audit_action"):
+                st.session_state.pop(key, None)
+            st.rerun()
+        return
+
+    first, second = st.columns(2)
+    first.metric("Records in view", len(rows))
+    second.metric("Distinct staff", len({str(row["actor"]) for row in rows}))
     st.dataframe(
         [
             {
-                "Time": row["created_at"],
+                "Time": format_timestamp(row["created_at"]),
                 "Actor": display_text(row["actor"]),
-                "Action": display_text(row["action"]),
+                "Action": status_label(row["action"]),
                 "Target": display_text(row["target"]),
                 "Details": display_text(json.dumps(row["details"], ensure_ascii=False)),
             }
@@ -815,14 +1194,40 @@ def _render_chat(
     thread_id: str,
 ) -> None:
     """Render the customer support chat and approval workflow."""
-    st.title("Support chat")
-    st.caption("Orders, products, refunds, and tickets. Refunds always require staff approval.")
+    _page_header(
+        "CONVERSATIONS",
+        "Support chat",
+        "Orders, products, delivery, refunds, and tickets. Refunds always require staff approval.",
+    )
+    st.caption(
+        f"Thread {thread_id[:8]} · replies are checked for PII and prompt leaks before display."
+    )
 
-    _render_thread(thread_id)
+    message_count = _render_thread(thread_id)
     pending = database.get_pending(thread_id)
     if pending is not None:
         _render_approval(database, agent, actor, token, thread_id, pending)
         st.stop()
+
+    if message_count == 0:
+        _empty_state(
+            "💬",
+            "Start a conversation",
+            "Ask about an order, product availability, delivery, refunds, or an unresolved issue.",
+        )
+        suggestion_one, suggestion_two, suggestion_three = st.columns(3)
+        suggestions = (
+            ("Order status", "Where is my order QB-1005?"),
+            ("Product search", "Do you sell LED bulbs?"),
+            ("Refund help", "Can I return the milk in order QB-1001?"),
+        )
+        for column, (label, text) in zip(
+            (suggestion_one, suggestion_two, suggestion_three),
+            suggestions,
+            strict=True,
+        ):
+            if column.button(label, width="stretch", key=f"suggest-{label}"):
+                _handle_chat(database, agent, actor, thread_id, text)
 
     prompt = st.chat_input("Message the QuickBasket copilot")
     if prompt:
@@ -836,20 +1241,34 @@ def _sidebar(
     thread_id: str,
 ) -> str:
     """Render navigation and session controls."""
-    st.sidebar.markdown("## QuickBasket")
-    st.sidebar.caption("Support operations console")
     st.sidebar.markdown(
-        f"<span class='qb-pill'>STAFF</span> {html.escape(display_text(actor))}",
+        """
+        <div class="qb-brand">
+          <div class="qb-brand-mark">🛒</div>
+          <div>
+            <div class="qb-brand-name">QuickBasket</div>
+            <div class="qb-brand-sub">SUPPORT OPERATIONS</div>
+          </div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
-    st.sidebar.caption(f"Thread {thread_id[:8]}")
+    st.sidebar.markdown(
+        "<div class='qb-user'>"
+        "<strong>"
+        f"{html.escape(display_text(actor))}"
+        "</strong>"
+        f"<span>Staff session · {html.escape(thread_id[:8])}</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
     page = st.sidebar.radio(
         "Navigation",
         ("Chat", "Dashboard", "Tickets", "Refunds", "Audit"),
         label_visibility="collapsed",
     )
     st.sidebar.divider()
-    if st.sidebar.button("New chat", width="stretch"):
+    if st.sidebar.button("New chat", width="stretch", type="primary"):
         new_thread = str(uuid4())
         database.set_current_thread(token, new_thread)
         database.bind_thread_owner(new_thread, actor)
@@ -866,6 +1285,7 @@ def _sidebar(
         st.query_params.clear()
         st.session_state.clear()
         st.rerun()
+    st.sidebar.caption("Secured staff session · actions are audited")
     return page
 
 

@@ -104,6 +104,18 @@ def test_UI6b_display_text_masks_personal_data() -> None:
     assert "0300-1234567" not in rendered
 
 
+def test_UI5b_timestamps_and_status_labels_are_readable() -> None:
+    app = _app_module()
+
+    timestamp = app.format_timestamp("2026-12-18T10:05:00+00:00")
+    assert "18 Dec" in timestamp
+    assert ":" in timestamp
+    assert app.format_timestamp("not-a-date") == "not-a-date"
+    assert app.status_label("in_progress") == "In progress"
+    assert app.status_label("approve") == "Approved"
+    assert app.status_label("delivery_problem") == "Delivery problem"
+
+
 def test_SEC10a_session_tokens_require_high_entropy() -> None:
     app = _app_module()
 

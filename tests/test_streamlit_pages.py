@@ -15,6 +15,14 @@ from tests.fakes import FakeChatModel
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def _page_text(app: AppTest) -> str:
+    """Collect native titles and HTML header markdown for page assertions."""
+    return "\n".join(
+        [title.value for title in app.title]
+        + [markdown.value for markdown in app.markdown]
+    )
+
+
 def test_authenticated_staff_console_pages_and_chat(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
@@ -39,7 +47,7 @@ def test_authenticated_staff_console_pages_and_chat(
     app.button[0].click().run()
 
     assert len(app.exception) == 0
-    assert [title.value for title in app.title] == ["Support chat"]
+    assert "Support chat" in _page_text(app)
 
     for page, expected_title in (
         ("Dashboard", "Support dashboard"),
@@ -50,15 +58,15 @@ def test_authenticated_staff_console_pages_and_chat(
     ):
         app.radio[0].set_value(page).run()
         assert len(app.exception) == 0, page
-        assert [title.value for title in app.title] == [expected_title], page
+        assert expected_title in _page_text(app), page
 
     app.chat_input[0].set_value("Where is my order QB-1005?").run()
 
     assert len(app.exception) == 0
     rendered = [
-        message.markdown[0].value
+        markdown.value
         for message in app.chat_message
-        if message.markdown
+        for markdown in message.markdown
     ]
     assert "Where is my order QB-1005?" in rendered
     assert "Hello from the console." in rendered
