@@ -276,13 +276,19 @@ def test_R7a_delivered_order_can_be_eligible() -> None:
 
 def test_R7b_non_delivered_order_is_ineligible() -> None:
     store_module = _store_module()
-    order, item, _ = _find_item(delivered=False)
-    result = _new_store(store_module, today="2026-12-21").check_refund(
-        order["order_id"], item["sku"], "damaged"
-    )
+    orders, _ = _data()
+    statuses = ("placed", "packed", "out_for_delivery", "cancelled")
 
-    assert result["eligible"] is False
-    assert result["amount"] == 0
+    for status in statuses:
+        order = next(order for order in orders if order["status"] == status)
+        assert order["items"], f"Provided {status} order should contain an item."
+        item = order["items"][0]
+        result = _new_store(store_module, today="2026-12-21").check_refund(
+            order["order_id"], item["sku"], "damaged"
+        )
+
+        assert result["eligible"] is False, status
+        assert result["amount"] == 0, status
 
 
 def test_R8a_sku_match_is_case_insensitive() -> None:
