@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# Local credential notes must never be committed
+imp.txt
 
 # Python and tools
 .venv/
