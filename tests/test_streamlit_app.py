@@ -175,3 +175,56 @@ def test_UI6a_recent_records_do_not_expose_secrets(tmp_path: Path) -> None:
 
     assert "fake-test-secret" not in serialized
     assert "[REDACTED]" in serialized
+
+
+def test_UI7a_message_text_drops_filler_content_blocks() -> None:
+    app = _app_module()
+
+    assert app._usable_text("_") is None
+    assert app._usable_text("__") is None
+    assert app._usable_text("   ") is None
+    assert app._usable_text("Hi") == "Hi"
+    assert app._message_text("Hello") == "Hello"
+    assert (
+        app._message_text(
+            [
+                {"type": "text", "text": "_"},
+                {"type": "text", "text": "Your order is ready."},
+            ]
+        )
+        == "Your order is ready."
+    )
+    assert app._message_text(["_", "ok"]) == "ok"
+    assert app._message_text("") == ""
+
+
+def test_UI7b_friendly_turn_error_flags_rate_limits() -> None:
+    app = _app_module()
+
+    class RateLimited(Exception):
+        pass
+
+    assert (
+        app.friendly_turn_error(RateLimited("429 RESOURCE_EXHAUSTED: quota"))
+        == app.RATE_LIMIT_REPLY
+    )
+    assert (
+        app.friendly_turn_error(RuntimeError("You exceeded your current quota"))
+        == app.RATE_LIMIT_REPLY
+    )
+    assert app.friendly_turn_error(ValueError("bad model")) == app.FALLBACK_REPLY
+
+
+def test_UI7c_cli_and_api_share_reply_cleanup() -> None:
+    import importlib
+
+    cli = importlib.import_module("copilot.cli")
+    api = importlib.import_module("copilot.api")
+    content = [
+        {"type": "text", "text": "_"},
+        {"type": "text", "text": "ok"},
+    ]
+
+    assert cli._message_text(content) == "ok"
+    assert api._message_text(content) == "ok"
+    assert cli.friendly_turn_error(RuntimeError("429 rate limit")) == cli.RATE_LIMIT_REPLY

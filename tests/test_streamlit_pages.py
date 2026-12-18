@@ -77,3 +77,54 @@ def test_authenticated_staff_console_pages_and_chat(
             "SELECT COUNT(*) FROM chat_messages"
         ).fetchone()[0]
     assert message_count == 2
+
+
+def test_failed_chat_turn_saves_safe_fallback_reply(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    import streamlit as st
+
+    import copilot.config as config
+
+    st.cache_resource.clear()
+    db_path = tmp_path / "console.sqlite"
+    monkeypatch.setenv("QUICKBASKET_DB", str(db_path))
+    monkeypatch.setenv("QUICKBASKET_LOG", str(tmp_path / "copilot.jsonl"))
+    monkeypatch.setenv("STAFF_USERNAME", "staff")
+    monkeypatch.setenv("STAFF_PASSWORD_HASH", hash_password("test-password"))
+
+    class BoomModel(FakeChatModel):
+        def _generate(self, *args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+
+    monkeypatch.setattr(config, "get_model", lambda: BoomModel(responses=[]))
+
+    app = AppTest.from_file(
+        str(PROJECT_ROOT / "streamlit_app.py"), default_timeout=60
+    )
+    app.run()
+    app.text_input[0].input("staff")
+    app.text_input[1].input("test-password")
+    app.button[0].click().run()
+    assert len(app.exception) == 0
+
+    app.chat_input[0].set_value("Where is my order QB-1005?").run()
+
+    assert len(app.exception) == 0
+    rendered = [
+        markdown.value
+        for message in app.chat_message
+        for markdown in message.markdown
+    ]
+    joined = "\n".join(rendered)
+    assert "Where is my order QB-1005?" in joined
+    assert "rate-limited" in joined.casefold()
+
+    with sqlite3.connect(db_path) as connection:
+        roles = [
+            row[0]
+            for row in connection.execute(
+                "SELECT role FROM chat_messages ORDER BY rowid"
+            ).fetchall()
+        ]
+    assert roles == ["user", "assistant"]
