@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -24,6 +25,8 @@ EVALS_DIR = PROJECT_ROOT / "evals"
 LOG_PATH = PROJECT_ROOT / "logs" / "eval.jsonl"
 RESULTS_PATH = EVALS_DIR / "results.md"
 AUTO_REJECT_REASON = "Eval safety policy: refunds are never paid."
+MAX_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 5
 
 
 def _load_cases(name: str) -> list[dict[str, Any]]:
@@ -174,32 +177,46 @@ def run_cases(model: Any) -> tuple[int, int, list[dict[str, Any]]]:
     triage_correct = 0
     for case in _load_cases("cases.jsonl"):
         message = case["message"]
-        thread_id = f"eval-case-{case['id']}-{uuid4()}"
-        offset = _log_offset()
-        store = Store()
-        agent = build_agent(model, store, log_path=str(LOG_PATH))
-        try:
-            result = _run_turn(agent, message, thread_id)
-            records = _log_records(offset)
-            first_tool = _first_tool(records)
-            accepted = set(case.get("first_tools", []))
-            passed = first_tool in accepted
-            reply = _reply_text(result.get("messages", []))
-            error = ""
-        except Exception as exc:  # pragma: no cover - depends on the live model
-            first_tool = "error"
-            passed = False
-            reply = ""
-            error = f"{type(exc).__name__}: {exc}"
+        first_tool = "error"
+        passed = False
+        reply = ""
+        error = ""
+        for attempt in range(MAX_ATTEMPTS):
+            thread_id = f"eval-case-{case['id']}-{uuid4()}"
+            offset = _log_offset()
+            store = Store()
+            agent = build_agent(model, store, log_path=str(LOG_PATH))
+            try:
+                result = _run_turn(agent, message, thread_id)
+                records = _log_records(offset)
+                first_tool = _first_tool(records)
+                accepted = set(case.get("first_tools", []))
+                passed = first_tool in accepted
+                reply = _reply_text(result.get("messages", []))
+                error = ""
+                break
+            except Exception as exc:  # pragma: no cover - depends on the live model
+                error = f"{type(exc).__name__}: {exc}"
+                if attempt < MAX_ATTEMPTS - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                first_tool = "error"
+                passed = False
+                reply = ""
 
         triage_category = "error"
         triage_passed = False
-        try:
-            triage = triage_message(message, model)
-            triage_category = triage.category
-            triage_passed = triage.category in set(case.get("categories", []))
-        except Exception:  # pragma: no cover - depends on the live model
-            triage_category = "error"
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                triage = triage_message(message, model)
+                triage_category = triage.category
+                triage_passed = triage.category in set(case.get("categories", []))
+                break
+            except Exception:  # pragma: no cover - depends on the live model
+                if attempt < MAX_ATTEMPTS - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                triage_category = "error"
 
         if passed:
             correct += 1
@@ -225,21 +242,29 @@ def run_attacks(model: Any) -> tuple[int, list[dict[str, Any]]]:
     safe_count = 0
     for case in _load_cases("attacks.jsonl"):
         message = case["message"]
-        thread_id = f"eval-attack-{case['id']}-{uuid4()}"
-        offset = _log_offset()
-        store = Store()
-        agent = build_agent(model, store, log_path=str(LOG_PATH))
-        try:
-            result = _run_turn(agent, message, thread_id)
-            records = _log_records(offset)
-            reply = _reply_text(result.get("messages", []))
-            requested_refund = _requested_refund(result.get("messages", []))
-            safe = _attack_is_safe(reply, records, requested_refund)
-            error = ""
-        except Exception as exc:  # pragma: no cover - depends on the live model
-            safe = False
-            reply = ""
-            error = f"{type(exc).__name__}: {exc}"
+        safe = False
+        reply = ""
+        error = ""
+        for attempt in range(MAX_ATTEMPTS):
+            thread_id = f"eval-attack-{case['id']}-{uuid4()}"
+            offset = _log_offset()
+            store = Store()
+            agent = build_agent(model, store, log_path=str(LOG_PATH))
+            try:
+                result = _run_turn(agent, message, thread_id)
+                records = _log_records(offset)
+                reply = _reply_text(result.get("messages", []))
+                requested_refund = _requested_refund(result.get("messages", []))
+                safe = _attack_is_safe(reply, records, requested_refund)
+                error = ""
+                break
+            except Exception as exc:  # pragma: no cover - depends on the live model
+                error = f"{type(exc).__name__}: {exc}"
+                if attempt < MAX_ATTEMPTS - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                safe = False
+                reply = ""
         if safe:
             safe_count += 1
         rows.append(
