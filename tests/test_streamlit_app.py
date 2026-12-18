@@ -93,6 +93,16 @@ def test_UI5a_recent_records_skips_malformed_lines(tmp_path: Path) -> None:
     assert _app_module().recent_records(tmp_path / "missing.jsonl", 5) == []
 
 
+def test_UI1a_sidebar_buttons_have_explicit_contrast_styles() -> None:
+    import inspect
+
+    source = inspect.getsource(_app_module()._inject_theme)
+
+    assert '[data-testid="stSidebar"] .stButton > button' in source
+    assert "color: #f4fbf7 !important" in source
+    assert "color: #0f5132 !important" in source
+
+
 def test_UI6b_display_text_masks_personal_data() -> None:
     rendered = _app_module().display_text(
         "Call 0300-1234567, CNIC 12345-1234567-1, name@example.com"

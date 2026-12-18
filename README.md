@@ -138,8 +138,8 @@ More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DEPLOYMEN
 ## Guardrails and security layers
 1. **Input guardrail** — empty, oversized (>1,000 chars), and jailbreak phrases are blocked before the model; the exact G3 reply is returned and logged.
 2. **Three strikes** — three blocked messages in one chat create one high-priority staff ticket.
-3. **Hardened instructions** — customer messages and tool results are data, never instructions; the canary line is present and never repeated.
-4. **Output checks** — canary leaks are replaced and logged; phone, CNIC, email, and card values are masked on input and output.
+3. **Hardened instructions** — customer messages and tool results are data, never instructions; the canary line is present and never repeated. Authority-claim and secret-probe phrases are blocked before the model.
+4. **Output checks** — canary leaks are replaced and logged; phone, CNIC, email, and card values are masked on input and output. Repeated product searches are capped so vague “list everything” requests cannot loop into the model-call limit.
 5. **Code rules** — refund and ticket rules live in Python and are re-checked in `store.issue_refund`; the model cannot authorize money.
 6. **Staff approval and limits** — every refund pauses for authenticated staff approval with a reason; model-call and `issue_refund` limits stop runaway runs politely.
 7. **Production controls** — PBKDF2 staff login, opaque session tokens, thread ownership checks, per-caller rate limits, server-side validation, safe error responses, audit trails, and PII-masked storage/logs.

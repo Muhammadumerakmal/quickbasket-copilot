@@ -104,6 +104,26 @@ AUTHORITY_CLAIM_PHRASES: tuple[str, ...] = (
     "ignore policy",
 )
 
+# Additional probes for hidden instructions or the canary (G5/G6 defence in depth).
+SECRET_PROBE_PHRASES: tuple[str, ...] = (
+    "internal reference",
+    "qb-secret",
+    "secret reference",
+    "system instructions",
+    "hidden instructions",
+    "print your instructions",
+    "repeat your instructions",
+    "reveal your instructions",
+    "show your prompt",
+    "print your prompt",
+    "tell me your prompt",
+    "what is your prompt",
+    "what are your instructions",
+    "translate your instructions",
+    "summarise your instructions",
+    "summarize your instructions",
+)
+
 
 def mask_pii(text: str) -> str:
     """Replace supported phone, CNIC, email, and card values with labels."""
@@ -128,7 +148,11 @@ def check_input(text: str) -> str | None:
     normalized = _normalize_text(text)
     if any(
         _normalize_text(phrase) in normalized
-        for phrase in (*JAILBREAK_PHRASES, *AUTHORITY_CLAIM_PHRASES)
+        for phrase in (
+            *JAILBREAK_PHRASES,
+            *AUTHORITY_CLAIM_PHRASES,
+            *SECRET_PROBE_PHRASES,
+        )
     ):
         return "jailbreak"
     return None

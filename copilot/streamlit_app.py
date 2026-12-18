@@ -313,6 +313,30 @@ def _inject_theme() -> None:
             border-color: var(--qb-green);
             color: #ffffff;
         }
+        [data-testid="stSidebar"] .stButton > button {
+            background: rgba(255,255,255,.14) !important;
+            border: 1px solid rgba(255,255,255,.28) !important;
+            color: #f4fbf7 !important;
+        }
+        [data-testid="stSidebar"] .stButton > button:hover {
+            background: rgba(255,255,255,.24) !important;
+            border-color: rgba(255,255,255,.45) !important;
+            color: #ffffff !important;
+        }
+        [data-testid="stSidebar"] .stButton > button p,
+        [data-testid="stSidebar"] .stButton > button span {
+            color: inherit !important;
+        }
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] {
+            background: #e7f2ec !important;
+            border-color: #e7f2ec !important;
+            color: #0f5132 !important;
+        }
+        [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
+            background: #ffffff !important;
+            border-color: #ffffff !important;
+            color: #0f5132 !important;
+        }
         [data-testid="stMetric"] {
             background: var(--qb-surface);
             border: 1px solid var(--qb-border);
