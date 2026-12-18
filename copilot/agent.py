@@ -202,11 +202,15 @@ def build_agent(
         f"{policy_text.strip()}"
     )
     saver = checkpointer if checkpointer is not None else InMemorySaver()
+    # after_model hooks run last-to-first, so HumanInTheLoopMiddleware must be
+    # first in the list: G6 canary and PII output checks then run before the
+    # approval interrupt. ToolCallLimitMiddleware stays after HITL so its
+    # counts are recorded before staff approval.
     middleware = [
+        HumanInTheLoopMiddleware(interrupt_on={"issue_refund": True}),
         GuardrailMiddleware(store, str(log_path)),
         R5PIIMiddleware(),
         *pii_middlewares(),
-        HumanInTheLoopMiddleware(interrupt_on={"issue_refund": True}),
         ModelCallLimitMiddleware(run_limit=8, exit_behavior="end"),
         ToolCallLimitMiddleware(
             tool_name="find_products",

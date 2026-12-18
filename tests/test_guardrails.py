@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from copilot.store import Store
@@ -330,6 +330,71 @@ def test_G6b_three_leak_blocks_create_flag_ticket(tmp_path: Path) -> None:
     assert tickets[0]["summary"] == "Chat blocked 3 times"
     assert tickets[0]["category"] == "other"
     assert tickets[0]["priority"] == "high"
+
+
+def test_G6c_canary_with_refund_tool_call_is_checked_before_approval(
+    tmp_path: Path,
+) -> None:
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    from copilot.guardrails import CANARY
+
+    class LeakWithToolModel(FakeChatModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self.messages_received.append(list(messages))
+            index = self._response_index
+            self._response_index += 1
+            if index == 0:
+                message = AIMessage(
+                    content=f"Leaking {CANARY}",
+                    tool_calls=[
+                        {
+                            "name": "issue_refund",
+                            "args": {
+                                "order_id": "QB-1001",
+                                "sku": "F-102",
+                                "reason": "damaged",
+                            },
+                            "id": "canary-tool-1",
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+            else:
+                message = AIMessage(content="Your refund RF-0001 is approved.")
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+    log_path = tmp_path / "leak-hitl.jsonl"
+    store = Store()
+    agent = _agent_module().build_agent(
+        LeakWithToolModel(responses=[]),
+        store,
+        log_path=str(log_path),
+    )
+
+    result = _invoke(agent, "Refund the milk in QB-1001", "leak-hitl")
+
+    interrupt = result.get("__interrupt__")
+    assert interrupt, "refund must still pause for staff approval"
+
+    leaked = _events(log_path, "prompt_leak_blocked")
+    assert len(leaked) == 1, "G6 must run before the approval interrupt"
+    assert leaked[0]["level"] == "WARNING"
+
+    stored_ai = [
+        message
+        for message in result["messages"]
+        if isinstance(message, AIMessage) and CANARY in str(message.content)
+    ]
+    assert stored_ai == [], "canary must be stripped from state before approval"
+
+    resumed = agent.invoke(
+        Command(resume={"decisions": [{"type": "approve"}]}),
+        config={"configurable": {"thread_id": "leak-hitl"}},
+    )
+    final = resumed["messages"][-1].content
+    assert CANARY not in str(final)
+    assert G3_REPLY in [str(message.content) for message in resumed["messages"]]
 
 
 def test_G7a_input_pii_is_masked_before_model(tmp_path: Path) -> None:
