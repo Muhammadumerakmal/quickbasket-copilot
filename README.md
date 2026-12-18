@@ -145,8 +145,9 @@ More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DEPLOYMEN
 7. **Production controls** — PBKDF2 staff login, opaque session tokens, thread ownership checks, per-caller rate limits, server-side validation, safe error responses, audit trails, and PII-masked storage/logs.
 
 ### Known limitations
-- No SSO, email, SMS, WhatsApp, real payments, or customer accounts.
-- SQLite is single-instance; Streamlit Cloud storage is ephemeral without a mounted volume.
+- No SSO/OIDC, MFA, per-person staff accounts, email, SMS, WhatsApp, real payments, or customer accounts. Staff use one shared account configured by environment variables.
+- SQLite is single-instance; Streamlit Cloud storage is ephemeral without a mounted volume. Back up `var/` and move to a managed database before multi-instance deployment.
+- The app does not terminate TLS; deploy behind HTTPS.
 - Unauthenticated `/chat` is intentionally available for a public support widget; refund approval and staff data remain protected.
 - LangSmith traces are online and require a personal key; they are disabled by default. No live trace screenshots are stored in the repository.
 - Bonus 4's separate browser SPA was not built; the Streamlit console is the UI, and the FastAPI backend is available for a future SPA.

@@ -22,6 +22,7 @@ Add a stdlib SQLite repository, a persistent Store subclass, staff authenticatio
 | `tests/test_persistent_store.py` | New | Persisted tickets/refunds and cross-session duplicate prevention. |
 | `tests/test_staff_service.py` | New | Invalid approvals, unauthorized actors, status updates, audit, dashboard accuracy. |
 | `tests/test_streamlit_app.py` | Changed | Adds production helper and malformed-output tests; retains existing UI tests. |
+| `tests/test_streamlit_pages.py` | New | AppTest login, all-page navigation, authenticated chat, and persisted-message verification with a fake model. |
 | `tests/test_guardrails.py`, `test_store.py`, `test_agent.py`, `test_logs.py` | Unchanged | Existing Feature 1–4 regressions. |
 | `copilot/agent.py`, `guardrails.py`, `safety.py`, `store.py`, `logs.py` | Unchanged | Guardrails, rules, and logging remain authoritative. |
 
@@ -75,6 +76,7 @@ Add a stdlib SQLite repository, a persistent Store subclass, staff authenticatio
 | `test_staff_service_ticket_status_validation_and_audit` | UI7, SEC13 | `tests/test_staff_service.py` |
 | `test_dashboard_snapshot_matches_database` | UI6, UI12 | `tests/test_staff_service.py` |
 | `test_streamlit_helpers_and_malformed_interrupts` | UI4, SEC12 | `tests/test_streamlit_app.py` |
+| `test_authenticated_staff_console_pages_and_chat` | UI1–UI5, UI10, SEC10 | `tests/test_streamlit_pages.py` |
 
 ## 7. Risks
 - SQLite is single-instance storage; Streamlit Cloud redeploys may reset it. This is documented and requires a managed database for production scale.

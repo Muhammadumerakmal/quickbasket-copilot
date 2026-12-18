@@ -1,0 +1,70 @@
+"""Authenticated Streamlit page and chat-flow verification with fake models."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from streamlit.testing.v1 import AppTest
+
+from copilot.auth import hash_password
+from tests.fakes import FakeChatModel
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_authenticated_staff_console_pages_and_chat(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    import copilot.config as config
+
+    db_path = tmp_path / "console.sqlite"
+    monkeypatch.setenv("QUICKBASKET_DB", str(db_path))
+    monkeypatch.setenv("STAFF_USERNAME", "staff")
+    monkeypatch.setenv("STAFF_PASSWORD_HASH", hash_password("test-password"))
+    monkeypatch.setattr(
+        config,
+        "get_model",
+        lambda: FakeChatModel(responses=["Hello from the console."]),
+    )
+
+    app = AppTest.from_file(
+        str(PROJECT_ROOT / "streamlit_app.py"), default_timeout=60
+    )
+    app.run()
+    app.text_input[0].input("staff")
+    app.text_input[1].input("test-password")
+    app.button[0].click().run()
+
+    assert len(app.exception) == 0
+    assert [title.value for title in app.title] == ["Support chat"]
+
+    for page, expected_title in (
+        ("Dashboard", "Support dashboard"),
+        ("Tickets", "Tickets"),
+        ("Refunds", "Refunds"),
+        ("Audit", "Audit trail"),
+        ("Chat", "Support chat"),
+    ):
+        app.radio[0].set_value(page).run()
+        assert len(app.exception) == 0, page
+        assert [title.value for title in app.title] == [expected_title], page
+
+    app.chat_input[0].set_value("Where is my order QB-1005?").run()
+
+    assert len(app.exception) == 0
+    rendered = [
+        message.markdown[0].value
+        for message in app.chat_message
+        if message.markdown
+    ]
+    assert "Where is my order QB-1005?" in rendered
+    assert "Hello from the console." in rendered
+
+    with sqlite3.connect(db_path) as connection:
+        message_count = connection.execute(
+            "SELECT COUNT(*) FROM chat_messages"
+        ).fetchone()[0]
+    assert message_count == 2

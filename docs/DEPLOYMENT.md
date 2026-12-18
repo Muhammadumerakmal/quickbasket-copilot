@@ -29,6 +29,9 @@ Deployment notes:
 - Local SQLite at `var/quickbasket.db` must be on a persistent volume for data to survive redeploys. Streamlit Community Cloud filesystems are ephemeral, so records can reset on restart/redeploy.
 - The console fails closed if SQLite or the checkpointer cannot initialize.
 - One Streamlit instance is supported. Multi-instance deployment needs a managed database and explicit approval.
+- Authentication is a single shared staff account from `STAFF_USERNAME`/`STAFF_PASSWORD_HASH`. MFA, SSO/OIDC, per-person accounts, and password recovery are not implemented; put an identity-aware proxy in front of the app if those are required.
+- Serve the app and API only behind HTTPS/TLS (for example a reverse proxy such as Caddy, nginx, or a managed platform). The application itself does not terminate TLS.
+- SQLite has no built-in multi-worker coordination or remote replication. Back up `var/` and use a managed database before running more than one instance or worker.
 - `.streamlit/config.toml` sets the theme and XSRF protection and disables usage stats.
 
 ## FastAPI
