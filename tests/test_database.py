@@ -19,7 +19,6 @@ def _db(tmp_path: Path) -> Database:
 
 def _ticket(database: Database, **overrides: Any) -> dict[str, Any]:
     record: dict[str, Any] = {
-        "ticket_id": database.next_id("T"),
         "session_id": "thread-1",
         "summary": "Broken kettle",
         "category": "complaint",
@@ -28,6 +27,7 @@ def _ticket(database: Database, **overrides: Any) -> dict[str, Any]:
         "status": "open",
         "created_at": "2026-12-18T10:00:00+00:00",
     }
+    record["ticket_id"] = overrides.get("ticket_id") or database.next_id("T")
     record.update(overrides)
     database.insert_ticket(record)
     return record

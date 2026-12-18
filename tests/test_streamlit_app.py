@@ -93,6 +93,38 @@ def test_UI5a_recent_records_skips_malformed_lines(tmp_path: Path) -> None:
     assert _app_module().recent_records(tmp_path / "missing.jsonl", 5) == []
 
 
+def test_UI6b_display_text_masks_personal_data() -> None:
+    rendered = _app_module().display_text(
+        "Call 0300-1234567, CNIC 12345-1234567-1, name@example.com"
+    )
+
+    assert "[PHONE]" in rendered
+    assert "[CNIC]" in rendered
+    assert "[EMAIL]" in rendered
+    assert "0300-1234567" not in rendered
+
+
+def test_SEC10a_session_tokens_require_high_entropy() -> None:
+    app = _app_module()
+
+    assert app.valid_session_token("a" * 32) is True
+    assert app.valid_session_token("short") is False
+    assert app.valid_session_token("bad token with spaces " * 3) is False
+    assert app.valid_session_token(None) is False
+
+
+def test_SEC12a_malformed_pending_requests_are_ignored() -> None:
+    malformed = [
+        SimpleNamespace(value={"action_requests": "not-a-list"}),
+        SimpleNamespace(value={"action_requests": [{"name": "issue_refund"}]}),
+        SimpleNamespace(value={"action_requests": [{"name": "issue_refund", "args": "bad"}]}),
+        SimpleNamespace(value={"action_requests": [{"name": "get_order", "args": {}}]}),
+        SimpleNamespace(value=None),
+    ]
+
+    assert _app_module().pending_requests(malformed) == []
+
+
 def test_UI6a_recent_records_do_not_expose_secrets(tmp_path: Path) -> None:
     path = tmp_path / "secrets.jsonl"
     log_event(

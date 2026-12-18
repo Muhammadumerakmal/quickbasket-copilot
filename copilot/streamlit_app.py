@@ -1,8 +1,12 @@
-"""Streamlit staff interface for the guarded QuickBasket copilot."""
+"""Production-oriented Streamlit staff console for the QuickBasket copilot."""
 
 from __future__ import annotations
 
 import json
+import os
+import re
+import secrets
+import sqlite3
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -10,19 +14,46 @@ from uuid import uuid4
 
 import streamlit as st
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from copilot import config
 from copilot.agent import build_agent
+from copilot.auth import authenticate, credentials_configured
+from copilot.database import Database, TICKET_STATUSES
 from copilot.logs import log_event, summarize_logs
-from copilot.store import Store
+from copilot.persistent_store import PersistentStore
+from copilot.safety import mask_pii
+from copilot.staff_service import (
+    ActionError,
+    dashboard_snapshot,
+    record_refund_decision,
+    record_staff_event,
+    update_ticket_status,
+)
 
 
 LOG_PATH = Path("logs/copilot.jsonl")
+DB_PATH = Path(os.getenv("QUICKBASKET_DB", "var/quickbasket.db"))
 FALLBACK_REPLY = (
     "I’m sorry, I could not complete that response. "
     "Please try again or create a support ticket."
 )
+CHAT_LIMIT = 20
+APPROVAL_LIMIT = 10
+TICKET_ACTION_LIMIT = 20
+LOGIN_LIMIT = 5
+WINDOW_SECONDS = 300
+TICKET_CATEGORIES = (
+    "order_status",
+    "refund",
+    "delivery_problem",
+    "product_question",
+    "complaint",
+    "other",
+)
+TICKET_PRIORITIES = ("low", "normal", "high", "urgent")
+_SESSION_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 
 
 def _message_text(content: Any) -> str:
@@ -38,6 +69,25 @@ def _message_text(content: Any) -> str:
                 parts.append(block["text"])
         return " ".join(part for part in parts if part)
     return str(content)
+
+
+def display_text(value: Any) -> str:
+    """Mask personal data before any value is rendered or stored for display."""
+    text = "" if value is None else str(value)
+    return mask_pii(text)
+
+
+def valid_session_token(token: Any) -> bool:
+    """Accept only high-entropy opaque session tokens."""
+    return isinstance(token, str) and bool(_SESSION_TOKEN_PATTERN.fullmatch(token))
+
+
+def format_currency(amount: Any) -> str:
+    """Format a rupee amount for the dashboard."""
+    try:
+        return f"Rs {int(amount):,}"
+    except (TypeError, ValueError):
+        return "Rs 0"
 
 
 def consume_updates(
@@ -73,7 +123,7 @@ def consume_updates(
 
 
 def pending_requests(interrupts: Any) -> list[dict[str, Any]]:
-    """Extract pending refund requests from one or more interrupts."""
+    """Extract well-formed refund requests from one or more interrupts."""
     requests: list[dict[str, Any]] = []
     for interrupt in interrupts or ():
         value = getattr(interrupt, "value", None)
@@ -81,8 +131,15 @@ def pending_requests(interrupts: Any) -> list[dict[str, Any]]:
             value = interrupt.get("value")
         if not isinstance(value, dict):
             continue
-        for action in value.get("action_requests", []):
-            if isinstance(action, dict) and action.get("name") == "issue_refund":
+        actions = value.get("action_requests", [])
+        if not isinstance(actions, list):
+            continue
+        for action in actions:
+            if (
+                isinstance(action, dict)
+                and action.get("name") == "issue_refund"
+                and isinstance(action.get("args"), dict)
+            ):
                 requests.append(action)
     return requests
 
@@ -126,202 +183,667 @@ def recent_records(path: str | Path, limit: int) -> list[dict[str, Any]]:
     return records[-limit:]
 
 
-def _start_session() -> None:
-    """Create the per-session store, thread, and guarded agent once."""
-    if "store" not in st.session_state:
-        st.session_state.store = Store()
-    if "thread_id" not in st.session_state:
-        st.session_state.thread_id = str(uuid4())
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-    if "pending" not in st.session_state:
-        st.session_state.pending = None
-    if "agent" not in st.session_state:
+@st.cache_resource
+def _database(path: str) -> Database:
+    """Open and initialize the shared SQLite repository."""
+    database = Database(path)
+    database.initialize()
+    return database
+
+
+@st.cache_resource
+def _checkpointer(path: str) -> SqliteSaver:
+    """Open the persistent LangGraph checkpointer."""
+    connection = sqlite3.connect(path, check_same_thread=False)
+    saver = SqliteSaver(connection)
+    saver.setup()
+    return saver
+
+
+@st.cache_resource
+def _model() -> Any:
+    """Create the configured model once per server process."""
+    return config.get_model()
+
+
+def _inject_theme() -> None:
+    """Apply consistent, accessible visual styling."""
+    st.markdown(
+        """
+        <style>
+        :root {
+            --qb-green: #0f5132;
+            --qb-green-soft: #e7f2ec;
+            --qb-ink: #12241c;
+            --qb-muted: #4b5f56;
+            --qb-border: #d6e2dc;
+            --qb-surface: #ffffff;
+            --qb-bg: #f5f8f6;
+            --qb-danger: #b42318;
+        }
+        .stApp { background: var(--qb-bg); color: var(--qb-ink); }
+        html, body, [class*="css"] {
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        .block-container { max-width: 1240px; padding-top: 2rem; padding-bottom: 3rem; }
+        h1, h2, h3 { color: var(--qb-ink); letter-spacing: -0.02em; }
+        h1 { font-size: clamp(1.7rem, 3vw, 2.4rem); }
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #0f5132 0%, #0b3d27 100%);
+        }
+        [data-testid="stSidebar"] * { color: #f4fbf7; }
+        [data-testid="stSidebar"] .stRadio label { color: #f4fbf7 !important; }
+        [data-testid="stSidebar"] hr { border-color: rgba(255,255,255,.18); }
+        [data-testid="stChatMessage"] {
+            background: var(--qb-surface);
+            border: 1px solid var(--qb-border);
+            border-radius: 14px;
+            padding: .65rem .9rem;
+            box-shadow: 0 1px 2px rgba(18,36,28,.05);
+        }
+        [data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
+            background: var(--qb-green-soft);
+            border-color: #c7dfd2;
+        }
+        .stButton > button, .stFormSubmitButton > button {
+            border-radius: 10px;
+            font-weight: 600;
+            min-height: 2.6rem;
+        }
+        .stButton > button[kind="primary"], .stFormSubmitButton > button {
+            background: var(--qb-green);
+            border-color: var(--qb-green);
+            color: #ffffff;
+        }
+        [data-testid="stMetric"] {
+            background: var(--qb-surface);
+            border: 1px solid var(--qb-border);
+            border-radius: 14px;
+            padding: .9rem 1rem;
+        }
+        [data-testid="stMetricValue"] { color: var(--qb-green); }
+        .qb-card {
+            background: var(--qb-surface);
+            border: 1px solid var(--qb-border);
+            border-radius: 16px;
+            padding: 1.1rem 1.25rem;
+            margin-bottom: 1rem;
+        }
+        .qb-pill {
+            display: inline-block;
+            padding: .18rem .55rem;
+            border-radius: 999px;
+            background: var(--qb-green-soft);
+            color: var(--qb-green);
+            font-size: .78rem;
+            font-weight: 700;
+            letter-spacing: .02em;
+        }
+        .qb-muted { color: var(--qb-muted); }
+        .qb-danger { color: var(--qb-danger); }
+        @media (max-width: 640px) {
+            .block-container { padding: 1rem .8rem 2rem; }
+            [data-testid="stChatMessage"] { border-radius: 10px; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _startup() -> tuple[Database, SqliteSaver]:
+    """Initialize storage and fail closed if security state is unavailable."""
+    st.set_page_config(
+        page_title="QuickBasket Support",
+        page_icon="🛒",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    _inject_theme()
+    try:
+        database = _database(str(DB_PATH))
+        checkpointer = _checkpointer(str(DB_PATH))
+    except Exception:
+        st.error(
+            "Secure support storage is unavailable. The console cannot start safely."
+        )
+        st.stop()
+    return database, checkpointer
+
+
+def _query_token() -> str | None:
+    """Read the session token from the URL query parameters."""
+    raw = st.query_params.get("sid")
+    if isinstance(raw, list):
+        raw = raw[0] if raw else None
+    return raw if valid_session_token(raw) else None
+
+
+def _set_query_token(token: str) -> None:
+    """Persist the opaque session token in the URL."""
+    st.query_params["sid"] = token
+
+
+def _login(database: Database) -> None:
+    """Render the staff login gate and stop unauthenticated requests."""
+    st.markdown("<div style='max-width:460px;margin:6vh auto 0'>", unsafe_allow_html=True)
+    st.markdown("<span class='qb-pill'>QUICKBASKET SUPPORT</span>", unsafe_allow_html=True)
+    st.title("Staff sign in")
+    st.caption("Authorized staff only. Customer data and refund actions are audited.")
+
+    if not credentials_configured():
+        st.error(
+            "Staff login is not configured. Set STAFF_USERNAME and "
+            "STAFF_PASSWORD_HASH in the environment before using this console."
+        )
+        st.stop()
+
+    with st.form("staff_login"):
+        username = st.text_input("Username", autocomplete="username")
+        password = st.text_input("Password", type="password", autocomplete="current-password")
+        submitted = st.form_submit_button("Sign in", use_container_width=True)
+
+    if submitted:
+        bucket = f"login:{username.strip().lower()}"
         try:
-            model = config.get_model()
-            st.session_state.agent = build_agent(
-                model,
-                st.session_state.store,
+            allowed = database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS)
+        except Exception:
+            allowed = False
+        if not allowed:
+            st.error("Too many sign-in attempts. Wait a few minutes and try again.")
+        elif authenticate(username, password):
+            st.session_state.actor = username.strip()
+            record_staff_event(
+                database=database,
+                actor=st.session_state.actor,
+                action="login",
+                target="session",
+                log_path=LOG_PATH,
+            )
+            st.rerun()
+        else:
+            st.error("Invalid username or password.")
+
+    st.markdown("</div>", unsafe_allow_html=True)
+    st.stop()
+
+
+def _ensure_session(database: Database, actor: str) -> tuple[str, str]:
+    """Bind the browser token to the authenticated user and return its thread."""
+    token = _query_token()
+    if token:
+        session = database.get_session(token)
+        if session is not None and session["username"] == actor:
+            return token, str(session["thread_id"])
+
+    token = secrets.token_urlsafe(32)
+    session = database.bind_session(token, actor)
+    _set_query_token(token)
+    return token, str(session["thread_id"])
+
+
+def _allow(database: Database, bucket: str, limit: int) -> bool:
+    """Apply a rate limit, failing closed if storage is unavailable."""
+    try:
+        return database.allow_rate(bucket, limit, WINDOW_SECONDS)
+    except Exception:
+        return False
+
+
+def _get_agent(
+    database: Database,
+    checkpointer: SqliteSaver,
+    actor: str,
+    thread_id: str,
+) -> Any:
+    """Build one guarded agent per session thread with a persistent store."""
+    key = f"agent:{actor}:{thread_id}"
+    if key not in st.session_state:
+        try:
+            store = PersistentStore(
+                database,
+                session_id=thread_id,
+                actor=actor,
+            )
+            st.session_state[key] = build_agent(
+                _model(),
+                store,
+                checkpointer=checkpointer,
                 log_path=str(LOG_PATH),
             )
+            st.session_state[f"store:{actor}:{thread_id}"] = store
         except ValueError as error:
             st.error(f"Model configuration error: {error}")
             st.stop()
         except Exception:
-            st.error("The copilot could not start. Check your local .env settings.")
+            st.error("The copilot could not start safely.")
             st.stop()
+    return st.session_state[key]
 
 
-def _agent_config() -> dict[str, Any]:
-    """Return the LangGraph config for the current chat thread."""
-    return {"configurable": {"thread_id": st.session_state.thread_id}}
+def _stream_turn(
+    agent: Any,
+    payload: Any,
+    thread_id: str,
+    label: str,
+) -> tuple[str, Any]:
+    """Run one guarded turn and render live tool progress."""
+    try:
+        with st.status(label, expanded=True) as status:
+            final_text, interrupt, _ = consume_updates(
+                agent.stream(
+                    payload,
+                    config={"configurable": {"thread_id": thread_id}},
+                    stream_mode="updates",
+                ),
+                on_tool=lambda name: status.write(f"Running `{name}`"),
+            )
+            status.update(
+                label="Waiting for staff approval" if interrupt else "Completed",
+                state="complete" if not interrupt else "running",
+            )
+        return final_text, interrupt
+    except Exception:
+        log_event(
+            LOG_PATH,
+            "error",
+            level="ERROR",
+            thread_id=thread_id,
+            where="streamlit_chat",
+            error="Chat turn failed.",
+        )
+        st.error("The copilot could not complete that turn safely. Please try again.")
+        return "", None
 
 
-def _finish_turn(final_text: str, interrupt: Any) -> None:
-    """Store the pending interrupt or append the guarded final reply."""
-    if interrupt:
-        st.session_state.pending = {
-            "interrupt": interrupt,
-            "requests": pending_requests(interrupt),
-        }
+def _save_assistant(thread_id: str, text: str) -> None:
+    """Persist and log one guarded assistant reply."""
+    reply = display_text(text or FALLBACK_REPLY)
+    log_event(LOG_PATH, "message_out", thread_id=thread_id, text=reply)
+    _database(str(DB_PATH)).insert_message(thread_id, "assistant", reply)
+
+
+def _handle_chat(
+    database: Database,
+    agent: Any,
+    actor: str,
+    thread_id: str,
+    message: str,
+) -> None:
+    """Validate, persist, and run one customer message."""
+    if not _allow(database, f"chat:{actor}:{thread_id}", CHAT_LIMIT):
+        st.warning("Message limit reached for this chat. Wait a few minutes and retry.")
         return
-    reply = final_text or FALLBACK_REPLY
-    log_event(
-        LOG_PATH,
-        "message_out",
-        thread_id=st.session_state.thread_id,
-        text=reply,
-    )
-    st.session_state.messages.append({"role": "assistant", "content": reply})
 
-
-def _stream_turn(payload: Any, label: str) -> str:
-    """Run one guarded turn and show tool progress while it works."""
-    final_text = ""
-    interrupt: Any = None
-    with st.status(label, expanded=True) as status:
-        final_text, interrupt, _ = consume_updates(
-            st.session_state.agent.stream(
-                payload,
-                config=_agent_config(),
-                stream_mode="updates",
-            ),
-            on_tool=lambda name: status.write(f"Using tool: {name}"),
-        )
-        status.update(
-            label="Waiting for staff approval" if interrupt else "Finished",
-            state="complete" if not interrupt else "running",
-        )
-    _finish_turn(final_text, interrupt)
-    return final_text
-
-
-def _handle_message(message: str) -> None:
-    """Log and run one customer message."""
     log_event(
         LOG_PATH,
         "message_in",
-        thread_id=st.session_state.thread_id,
+        thread_id=thread_id,
         text=message,
         chars=len(message),
     )
-    st.session_state.messages.append({"role": "user", "content": message})
-    _stream_turn({"messages": [{"role": "user", "content": message}]}, "Working")
+    database.insert_message(thread_id, "user", display_text(message))
+
+    final_text, interrupt = _stream_turn(
+        agent,
+        {"messages": [{"role": "user", "content": message}]},
+        thread_id,
+        "Thinking",
+    )
+    if interrupt:
+        requests = pending_requests(interrupt)
+        if requests:
+            database.set_pending(thread_id, thread_id, requests)
+        else:
+            database.set_pending(thread_id, thread_id, [])
+        st.rerun()
+        return
+
+    _save_assistant(thread_id, final_text)
+    st.rerun()
 
 
-def _render_approval() -> None:
-    """Render the refund approval form and resume the thread on submit."""
-    pending = st.session_state.pending
+def _render_thread(thread_id: str) -> None:
+    """Render persisted messages for the active thread."""
+    for message in _database(str(DB_PATH)).list_messages(thread_id):
+        role = "user" if message["role"] == "user" else "assistant"
+        with st.chat_message(role):
+            st.markdown(display_text(message["content"]))
+
+
+def _render_approval(
+    database: Database,
+    agent: Any,
+    actor: str,
+    token: str,
+    thread_id: str,
+    pending: dict[str, Any],
+) -> None:
+    """Render and validate a staff refund decision."""
     requests = pending.get("requests", [])
+    st.markdown("<div class='qb-card'>", unsafe_allow_html=True)
     st.subheader("Refund approval required")
     if requests:
         for action in requests:
             arguments = action.get("args", {})
             st.write(
-                f"Order: {arguments.get('order_id')} · "
-                f"SKU: {arguments.get('sku')} · "
-                f"Reason: {arguments.get('reason')}"
+                f"**Order:** {display_text(arguments.get('order_id'))}  \n"
+                f"**SKU:** {display_text(arguments.get('sku'))}  \n"
+                f"**Reason:** {display_text(arguments.get('reason'))}"
             )
     else:
-        st.write("The copilot is waiting for a staff decision.")
-
-    with st.form("refund_approval"):
-        decision = st.radio("Decision", ["approve", "reject"], horizontal=True)
-        reason = st.text_input("Reason (required)")
-        submitted = st.form_submit_button("Submit decision")
-
-    if not submitted:
+        st.warning("The pending approval is malformed and cannot be authorized.")
+        if st.button("Dismiss invalid approval", type="secondary"):
+            database.clear_pending(thread_id)
+            record_staff_event(
+                database=database,
+                actor=actor,
+                action="invalid_approval_dismissed",
+                target=thread_id,
+                log_path=LOG_PATH,
+            )
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
         return
-    if not reason.strip():
-        st.error("A reason is required for the refund decision.")
-        return
 
-    for _ in requests:
-        log_event(
-            LOG_PATH,
-            "approval",
-            thread_id=st.session_state.thread_id,
-            tool="issue_refund",
-            decision=decision,
-            reason=reason.strip(),
+    with st.form("refund_decision"):
+        decision = st.radio(
+            "Decision",
+            ["approve", "reject"],
+            horizontal=True,
+            captions=["Pay the refund", "Refuse the refund"],
         )
-    resume = approval_decisions(requests, decision, reason)
-    final_text = _stream_turn(Command(resume=resume), "Resuming")
-    if not st.session_state.pending:
-        st.session_state.pending = None
-    del final_text
-    st.rerun()
+        reason = st.text_input("Reason (required)", max_chars=200)
+        submitted = st.form_submit_button("Record decision", use_container_width=True)
 
-
-def _render_staff_panel() -> None:
-    """Render log summary, tickets, refunds, and recent log records."""
-    store = st.session_state.store
-    with st.sidebar.expander("Staff panel", expanded=False):
-        summary = summarize_logs(LOG_PATH)
-        left, right = st.columns(2)
-        with left:
-            st.metric("Messages in", summary["messages_in"])
-            st.metric("Tool calls", summary["tool_calls"])
-            st.metric("Blocked", summary["blocked"])
-            st.metric("Refunds approved", summary["refunds_approved"])
-        with right:
-            st.metric("Messages out", summary["messages_out"])
-            st.metric("Tool errors", summary["tool_errors"])
-            st.metric("Refunds rejected", summary["refunds_rejected"])
-            st.metric("Errors", summary["errors"])
-
-        tickets = store.list_tickets()
-        st.markdown("**Tickets**")
-        if tickets:
-            st.dataframe(tickets, use_container_width=True, hide_index=True)
+    if submitted:
+        if not _allow(database, f"approval:{actor}", APPROVAL_LIMIT):
+            st.error("Approval limit reached. Wait a few minutes and retry.")
         else:
-            st.caption("No tickets yet.")
+            try:
+                record_refund_decision(
+                    database=database,
+                    actor=actor,
+                    session_id=thread_id,
+                    requests=requests,
+                    decision=decision,
+                    reason=reason,
+                    log_path=LOG_PATH,
+                    session_owner=database.session_owner(token),
+                )
+            except ActionError as error:
+                record_staff_event(
+                    database=database,
+                    actor=actor,
+                    action="refund_decision_failed",
+                    target=thread_id,
+                    log_path=LOG_PATH,
+                    details={"error": str(error)},
+                )
+                st.error(str(error))
+            else:
+                final_text, interrupt = _stream_turn(
+                    agent,
+                    Command(resume=approval_decisions(requests, decision, reason)),
+                    thread_id,
+                    "Applying decision",
+                )
+                if interrupt:
+                    new_requests = pending_requests(interrupt)
+                    database.set_pending(thread_id, thread_id, new_requests)
+                else:
+                    database.clear_pending(thread_id)
+                    _save_assistant(thread_id, final_text)
+                st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
-        refunds = store.list_refunds()
-        st.markdown("**Refunds**")
-        if refunds:
-            st.dataframe(refunds, use_container_width=True, hide_index=True)
+
+def _render_dashboard(database: Database) -> None:
+    """Render real support statistics and recent audit activity."""
+    snapshot = dashboard_snapshot(database, LOG_PATH)
+    logs = snapshot["logs"]
+    st.title("Support dashboard")
+    st.caption("Live counts from persisted support records and privacy-safe logs.")
+
+    first, second, third, fourth = st.columns(4)
+    first.metric("Open tickets", snapshot["open_tickets"])
+    second.metric("Urgent tickets", snapshot["urgent_tickets"])
+    third.metric("Refunds approved", snapshot["approved_refunds"])
+    fourth.metric("Approved value", format_currency(snapshot["refund_amount"]))
+
+    fifth, sixth, seventh, eighth = st.columns(4)
+    fifth.metric("Chat messages", snapshot["chat_messages"])
+    sixth.metric("Blocked messages", logs["blocked"])
+    seventh.metric("Tool errors", logs["tool_errors"])
+    eighth.metric("Pending approvals", snapshot["pending_approvals"])
+
+    st.subheader("Recent staff actions")
+    audit = database.list_audit(10)
+    if audit:
+        st.dataframe(
+            [
+                {
+                    "Time": row["created_at"],
+                    "Actor": display_text(row["actor"]),
+                    "Action": display_text(row["action"]),
+                    "Target": display_text(row["target"]),
+                }
+                for row in audit
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("No staff actions have been recorded yet.")
+
+
+def _render_tickets(database: Database, actor: str) -> None:
+    """Render ticket search, filters, and status management."""
+    st.title("Tickets")
+    st.caption("Search and manage tickets created by the support copilot.")
+
+    search = st.text_input("Search tickets", placeholder="Order, summary, or keyword")
+    filter_one, filter_two, filter_three = st.columns(3)
+    category = filter_one.selectbox("Category", ("All",) + TICKET_CATEGORIES)
+    priority = filter_two.selectbox("Priority", ("All",) + TICKET_PRIORITIES)
+    status = filter_three.selectbox("Status", ("All",) + TICKET_STATUSES)
+
+    rows = database.list_tickets(
+        search=search,
+        category=None if category == "All" else category,
+        priority=None if priority == "All" else priority,
+        status=None if status == "All" else status,
+    )
+    if not rows:
+        st.info("No tickets match the current filters.")
+        return
+
+    st.dataframe(
+        [
+            {
+                "Ticket": row["ticket_id"],
+                "Summary": display_text(row["summary"]),
+                "Category": row["category"],
+                "Priority": row["priority"],
+                "Order": display_text(row["order_id"]),
+                "Status": row["status"],
+                "Created": row["created_at"],
+            }
+            for row in rows
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    with st.form("ticket_status"):
+        ticket_id = st.selectbox(
+            "Ticket to update",
+            options=[row["ticket_id"] for row in rows],
+            format_func=lambda value: f"{value} — {next((display_text(row['summary']) for row in rows if row['ticket_id'] == value), '')}",
+        )
+        new_status = st.selectbox("New status", TICKET_STATUSES)
+        submitted = st.form_submit_button("Update status", use_container_width=True)
+
+    if submitted:
+        if not _allow(database, f"ticket-action:{actor}", TICKET_ACTION_LIMIT):
+            st.error("Ticket action limit reached. Wait a few minutes and retry.")
         else:
-            st.caption("No refunds yet.")
+            try:
+                update_ticket_status(
+                    database=database,
+                    actor=actor,
+                    ticket_id=ticket_id,
+                    status=new_status,
+                    log_path=LOG_PATH,
+                )
+            except ActionError as error:
+                st.error(str(error))
+            else:
+                st.success(f"{ticket_id} updated to {new_status}.")
+                st.rerun()
 
-        st.markdown("**Recent log records**")
-        recent = recent_records(LOG_PATH, 10)
-        if recent:
-            st.json(recent)
-        else:
-            st.caption("No log records yet.")
+
+def _render_refunds(database: Database) -> None:
+    """Render actual refund transactions with filters."""
+    st.title("Refunds")
+    st.caption("Actual approved and rejected refund transactions.")
+
+    search = st.text_input("Search refunds", placeholder="Order, SKU, or reason")
+    decision = st.selectbox("Decision", ("All", "approve", "reject"))
+    rows = database.list_refunds(
+        search=search,
+        decision=None if decision == "All" else decision,
+    )
+    if not rows:
+        st.info("No refunds match the current filters.")
+        return
+
+    approved_total = sum(row["amount"] for row in rows if row["decision"] == "approve")
+    st.metric("Value in current view", format_currency(approved_total))
+    st.dataframe(
+        [
+            {
+                "Refund": row["refund_id"],
+                "Order": display_text(row["order_id"]),
+                "SKU": display_text(row["sku"]),
+                "Reason": display_text(row["reason"]),
+                "Amount": format_currency(row["amount"]),
+                "Decision": row["decision"],
+                "Staff": display_text(row["actor"]),
+                "Created": row["created_at"],
+            }
+            for row in rows
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
 
 
-def main() -> None:
-    """Render the Streamlit staff application."""
-    st.set_page_config(page_title="QuickBasket Copilot", page_icon="🛒", layout="wide")
-    _start_session()
+def _render_audit(database: Database) -> None:
+    """Render the persisted staff audit trail."""
+    st.title("Audit trail")
+    st.caption("Sensitive staff actions recorded server-side.")
+    rows = database.list_audit(200)
+    if not rows:
+        st.info("No audit records yet.")
+        return
+    st.dataframe(
+        [
+            {
+                "Time": row["created_at"],
+                "Actor": display_text(row["actor"]),
+                "Action": display_text(row["action"]),
+                "Target": display_text(row["target"]),
+                "Details": display_text(json.dumps(row["details"], ensure_ascii=False)),
+            }
+            for row in rows
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
 
-    st.sidebar.title("QuickBasket Copilot")
-    st.sidebar.caption(f"Chat: {st.session_state.thread_id[:8]}")
-    if st.sidebar.button("New chat", use_container_width=True):
-        st.session_state.thread_id = str(uuid4())
-        st.session_state.messages = []
-        st.session_state.pending = None
-        st.rerun()
 
-    _render_staff_panel()
-
+def _render_chat(
+    database: Database,
+    agent: Any,
+    actor: str,
+    token: str,
+    thread_id: str,
+) -> None:
+    """Render the customer support chat and approval workflow."""
     st.title("Support chat")
-    st.caption("Ask about orders, products, refunds, or tickets. Refunds always need staff approval.")
+    st.caption("Orders, products, refunds, and tickets. Refunds always require staff approval.")
 
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-
-    if st.session_state.pending:
-        _render_approval()
+    _render_thread(thread_id)
+    pending = database.get_pending(thread_id)
+    if pending is not None:
+        _render_approval(database, agent, actor, token, thread_id, pending)
         st.stop()
 
     prompt = st.chat_input("Message the QuickBasket copilot")
     if prompt:
-        _handle_message(prompt)
+        _handle_chat(database, agent, actor, thread_id, prompt)
+
+
+def _sidebar(
+    database: Database,
+    actor: str,
+    token: str,
+    thread_id: str,
+) -> str:
+    """Render navigation and session controls."""
+    st.sidebar.markdown("## QuickBasket")
+    st.sidebar.caption("Support operations console")
+    st.sidebar.markdown(
+        f"<span class='qb-pill'>STAFF</span> {display_text(actor)}",
+        unsafe_allow_html=True,
+    )
+    st.sidebar.caption(f"Thread {thread_id[:8]}")
+    page = st.sidebar.radio(
+        "Navigation",
+        ("Chat", "Dashboard", "Tickets", "Refunds", "Audit"),
+        label_visibility="collapsed",
+    )
+    st.sidebar.divider()
+    if st.sidebar.button("New chat", use_container_width=True):
+        database.set_current_thread(token, str(uuid4()))
         st.rerun()
+    if st.sidebar.button("Sign out", use_container_width=True):
+        record_staff_event(
+            database=database,
+            actor=actor,
+            action="logout",
+            target="session",
+            log_path=LOG_PATH,
+        )
+        database.delete_session(token)
+        st.query_params.clear()
+        st.session_state.clear()
+        st.rerun()
+    return page
+
+
+def main() -> None:
+    """Render the authenticated production console."""
+    database, checkpointer = _startup()
+
+    if "actor" not in st.session_state:
+        _login(database)
+    actor = str(st.session_state.actor)
+    token, thread_id = _ensure_session(database, actor)
+    agent = _get_agent(database, checkpointer, actor, thread_id)
+
+    page = _sidebar(database, actor, token, thread_id)
+    if page == "Chat":
+        _render_chat(database, agent, actor, token, thread_id)
+    elif page == "Dashboard":
+        _render_dashboard(database)
+    elif page == "Tickets":
+        _render_tickets(database, actor)
+    elif page == "Refunds":
+        _render_refunds(database)
+    else:
+        _render_audit(database)
 
 
 if __name__ == "__main__":
