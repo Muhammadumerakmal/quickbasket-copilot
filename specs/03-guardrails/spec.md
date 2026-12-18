@@ -1,7 +1,7 @@
 # Spec: Feature 3 — Guardrails and Evals
 
 - Feature: 03 Guardrails and Evals
-- Status: Checked
+- Status: Done
 
 > This spec covers G1–G12 and the supporting R27, R28, and L6 requirements. Bonus triage, FastAPI, frontend, tracing, and GitHub Actions are out of scope.
 
