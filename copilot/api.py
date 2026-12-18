@@ -59,6 +59,14 @@ DEFAULT_DB_PATH = Path("var/quickbasket.db")
 AUTH_SCHEME = "bearer"
 
 
+def _usable_text(value: str) -> str | None:
+    """Drop empty or underscore-only content blocks some models emit as filler."""
+    cleaned = value.strip()
+    if not cleaned or set(cleaned) <= {"_"}:
+        return None
+    return cleaned
+
+
 class ChatRequest(BaseModel):
     """One customer message inside an explicit conversation thread."""
 
@@ -229,16 +237,20 @@ def _mask(value: Any) -> str:
 def _message_text(content: Any) -> str:
     """Flatten LangChain message content into displayable text."""
     if isinstance(content, str):
-        return content
+        return _usable_text(content) or ""
     if isinstance(content, list):
         parts: list[str] = []
         for block in content:
             if isinstance(block, str):
-                parts.append(block)
+                text = _usable_text(block)
             elif isinstance(block, dict) and isinstance(block.get("text"), str):
-                parts.append(block["text"])
-        return " ".join(part for part in parts if part)
-    return str(content)
+                text = _usable_text(block["text"])
+            else:
+                text = None
+            if text:
+                parts.append(text)
+        return " ".join(parts)
+    return _usable_text(str(content)) or ""
 
 
 def _final_reply(messages: list[Any]) -> str:
@@ -436,7 +448,7 @@ def _invoke(
                 payload,
                 config={"configurable": {"thread_id": thread_id}},
             )
-    except Exception:
+    except Exception as error:
         log_event(
             request.app.state.log_path,
             "error",
@@ -445,6 +457,25 @@ def _invoke(
             where="api:chat",
             error="Guarded turn failed.",
         )
+        probe = f"{type(error).__name__}: {error}".casefold()
+        if any(
+            marker in probe
+            for marker in (
+                "429",
+                "resource_exhausted",
+                "rate limit",
+                "ratelimit",
+                "quota",
+                "resource exhausted",
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    "The AI service is temporarily rate-limited. "
+                    "Please retry in a few minutes."
+                ),
+            ) from None
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="The copilot could not complete that request safely.",

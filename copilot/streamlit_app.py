@@ -41,6 +41,10 @@ FALLBACK_REPLY = (
     "I’m sorry, I could not complete that response. "
     "Please try again or create a support ticket."
 )
+RATE_LIMIT_REPLY = (
+    "I’m sorry, the AI service is temporarily rate-limited. "
+    "Please wait a few minutes and try again, or create a support ticket."
+)
 CHAT_LIMIT = 20
 APPROVAL_LIMIT = 10
 TICKET_ACTION_LIMIT = 20
@@ -63,19 +67,49 @@ def _db_path() -> Path:
     return Path(os.getenv("QUICKBASKET_DB", str(DEFAULT_DB_PATH)))
 
 
+def _usable_text(value: str) -> str | None:
+    """Drop empty or underscore-only content blocks some models emit as filler."""
+    cleaned = value.strip()
+    if not cleaned or set(cleaned) <= {"_"}:
+        return None
+    return cleaned
+
+
 def _message_text(content: Any) -> str:
     """Convert LangChain message content to displayable text."""
     if isinstance(content, str):
-        return content
+        return _usable_text(content) or ""
     if isinstance(content, list):
         parts: list[str] = []
         for block in content:
             if isinstance(block, str):
-                parts.append(block)
+                text = _usable_text(block)
             elif isinstance(block, dict) and isinstance(block.get("text"), str):
-                parts.append(block["text"])
-        return " ".join(part for part in parts if part)
-    return str(content)
+                text = _usable_text(block["text"])
+            else:
+                text = None
+            if text:
+                parts.append(text)
+        return " ".join(parts)
+    return _usable_text(str(content)) or ""
+
+
+def friendly_turn_error(error: Exception) -> str:
+    """Map model/service failures to a clear, safe staff-facing reply."""
+    probe = f"{type(error).__name__}: {error}".casefold()
+    if any(
+        marker in probe
+        for marker in (
+            "429",
+            "resource_exhausted",
+            "rate limit",
+            "ratelimit",
+            "quota",
+            "resource exhausted",
+        )
+    ):
+        return RATE_LIMIT_REPLY
+    return FALLBACK_REPLY
 
 
 def display_text(value: Any) -> str:
@@ -672,11 +706,11 @@ def _stream_turn(
     payload: Any,
     thread_id: str,
     label: str,
-) -> tuple[str, Any, bool]:
+) -> tuple[str, Any, bool, str]:
     """Run one guarded turn and render live tool progress.
 
-    Returns `(final_text, interrupt, failed)`. A failed turn keeps any pending
-    approval intact instead of silently clearing security state.
+    Returns `(final_text, interrupt, failed, error_reply)`. A failed turn keeps
+    any pending approval intact and carries a safe staff-facing error reply.
     """
     try:
         with st.status(label, expanded=True) as status:
@@ -692,8 +726,8 @@ def _stream_turn(
                 label="Waiting for staff approval" if interrupt else "Completed",
                 state="complete" if not interrupt else "running",
             )
-        return final_text, interrupt, False
-    except Exception:
+        return final_text, interrupt, False, ""
+    except Exception as error:
         log_event(
             LOG_PATH,
             "error",
@@ -702,8 +736,9 @@ def _stream_turn(
             where="streamlit_chat",
             error="Chat turn failed.",
         )
-        st.error("The copilot could not complete that turn safely. Please try again.")
-        return "", None, True
+        reply = friendly_turn_error(error)
+        st.error(reply)
+        return "", None, True, reply
 
 
 def _save_assistant(thread_id: str, text: str) -> None:
@@ -736,13 +771,16 @@ def _handle_chat(
     )
     database.insert_message(thread_id, "user", display_text(message))
 
-    final_text, interrupt, failed = _stream_turn(
+    final_text, interrupt, failed, error_reply = _stream_turn(
         agent,
         {"messages": [{"role": "user", "content": message}]},
         thread_id,
         "Thinking",
     )
     if failed:
+        if error_reply:
+            _save_assistant(thread_id, error_reply)
+            st.rerun()
         return
     if interrupt:
         requests = pending_requests(interrupt)
@@ -795,12 +833,28 @@ def _render_approval(
         "The store revalidates every refund rule when approval is recorded."
     )
     if requests:
+        store = st.session_state.get(f"store:{actor}:{thread_id}")
         for action in requests:
             arguments = action.get("args", {})
+            amount_line = ""
+            if store is not None:
+                try:
+                    eligibility = store.check_refund(
+                        str(arguments.get("order_id") or ""),
+                        str(arguments.get("sku") or ""),
+                        str(arguments.get("reason") or ""),
+                    )
+                except Exception:
+                    eligibility = None
+                if isinstance(eligibility, dict) and eligibility.get("eligible"):
+                    amount_line = (
+                        f"**Amount:** {format_currency(eligibility.get('amount', 0))}  \n"
+                    )
             st.write(
                 f"**Order:** {display_text(arguments.get('order_id'))}  \n"
                 f"**SKU:** {display_text(arguments.get('sku'))}  \n"
-                f"**Reason:** {display_text(arguments.get('reason'))}"
+                f"**Reason:** {display_text(arguments.get('reason'))}  \n"
+                f"{amount_line}"
             )
     else:
         st.warning("The pending approval is malformed and cannot be authorized.")
@@ -854,7 +908,7 @@ def _render_approval(
                 )
                 st.error(str(error))
             else:
-                final_text, interrupt, failed = _stream_turn(
+                final_text, interrupt, failed, error_reply = _stream_turn(
                     agent,
                     Command(resume=approval_decisions(requests, decision, reason)),
                     thread_id,
@@ -868,6 +922,8 @@ def _render_approval(
                         target=thread_id,
                         log_path=LOG_PATH,
                     )
+                    if error_reply:
+                        _save_assistant(thread_id, error_reply)
                 elif interrupt:
                     new_requests = pending_requests(interrupt)
                     database.set_pending(thread_id, thread_id, new_requests)

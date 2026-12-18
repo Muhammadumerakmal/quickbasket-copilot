@@ -20,13 +20,58 @@ from copilot.triage import triage_message
 
 
 DEFAULT_LOG_PATH = Path("logs/copilot.jsonl")
+RATE_LIMIT_REPLY = (
+    "I’m sorry, the AI service is temporarily rate-limited. "
+    "Please wait a few minutes and try again, or create a support ticket."
+)
+
+
+def _usable_text(value: str) -> str | None:
+    """Drop empty or underscore-only content blocks some models emit as filler."""
+    cleaned = value.strip()
+    if not cleaned or set(cleaned) <= {"_"}:
+        return None
+    return cleaned
 
 
 def _message_text(content: Any) -> str:
     """Convert a LangChain message content value to displayable text."""
     if isinstance(content, str):
-        return content
-    return json.dumps(content, ensure_ascii=False, default=str)
+        return _usable_text(content) or ""
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                text = _usable_text(block)
+            elif isinstance(block, dict) and isinstance(block.get("text"), str):
+                text = _usable_text(block["text"])
+            else:
+                text = None
+            if text:
+                parts.append(text)
+        return " ".join(parts)
+    return _usable_text(str(content)) or ""
+
+
+def friendly_turn_error(error: Exception) -> str:
+    """Map model/service failures to a clear, safe staff-facing reply."""
+    probe = f"{type(error).__name__}: {error}".casefold()
+    if any(
+        marker in probe
+        for marker in (
+            "429",
+            "resource_exhausted",
+            "rate limit",
+            "ratelimit",
+            "quota",
+            "resource exhausted",
+        )
+    ):
+        return RATE_LIMIT_REPLY
+    return (
+        "I’m sorry, something went wrong. "
+        "I can create a support ticket for you. Please try again."
+    )
 
 
 def _print_recent(path: Path, limit: int, output_fn: Callable[[str], None]) -> None:
@@ -206,7 +251,7 @@ def _run_chat(
                 )
             if not final_text:
                 final_text = "I’m sorry, I could not complete that response. Please try again or create a support ticket."
-        except Exception:
+        except Exception as error:
             log_event(
                 log_path,
                 "error",
@@ -215,7 +260,7 @@ def _run_chat(
                 where="chat",
                 error="Chat turn failed.",
             )
-            final_text = "I’m sorry, something went wrong. I can create a support ticket for you. Please try again."
+            final_text = friendly_turn_error(error)
 
         log_event(log_path, "message_out", thread_id=thread_id, text=final_text)
         output_fn(f"QuickBasket: {final_text}")
