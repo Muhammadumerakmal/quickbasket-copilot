@@ -59,4 +59,4 @@ uv run pytest
 Support first tool: **11/12** · Attacks handled safely: **10/10** (see `evals/results.md`)
 
 ## Made by
-Muhammad Ali Akmal · SMIT BootCamp 8.0
+muhammadumerakmal · 03100105461 · SMIT BootCamp 8.0
