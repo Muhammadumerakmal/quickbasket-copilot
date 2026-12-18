@@ -790,7 +790,7 @@ def _stream_turn(
             level="ERROR",
             thread_id=thread_id,
             where="streamlit_chat",
-            error="Chat turn failed.",
+            error=f"Chat turn failed ({type(error).__name__}).",
         )
         reply = friendly_turn_error(error)
         st.error(reply)

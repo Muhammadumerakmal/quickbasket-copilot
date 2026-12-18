@@ -455,7 +455,7 @@ def _invoke(
             level="ERROR",
             thread_id=thread_id,
             where="api:chat",
-            error="Guarded turn failed.",
+            error=f"Guarded turn failed ({type(error).__name__}).",
         )
         probe = f"{type(error).__name__}: {error}".casefold()
         if any(

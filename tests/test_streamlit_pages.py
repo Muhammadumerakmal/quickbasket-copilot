@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,14 @@ from tests.fakes import FakeChatModel
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _app_test() -> AppTest:
+    """Create an AppTest with a fresh script module so LOG_PATH re-reads env."""
+    sys.modules.pop("copilot.streamlit_app", None)
+    return AppTest.from_file(
+        str(PROJECT_ROOT / "streamlit_app.py"), default_timeout=60
+    )
 
 
 def _page_text(app: AppTest) -> str:
@@ -39,9 +49,7 @@ def test_authenticated_staff_console_pages_and_chat(
         lambda: FakeChatModel(responses=["Hello from the console."]),
     )
 
-    app = AppTest.from_file(
-        str(PROJECT_ROOT / "streamlit_app.py"), default_timeout=60
-    )
+    app = _app_test()
     app.run()
     app.text_input[0].input("staff")
     app.text_input[1].input("test-password")
@@ -99,9 +107,7 @@ def test_failed_chat_turn_saves_safe_fallback_reply(
 
     monkeypatch.setattr(config, "get_model", lambda: BoomModel(responses=[]))
 
-    app = AppTest.from_file(
-        str(PROJECT_ROOT / "streamlit_app.py"), default_timeout=60
-    )
+    app = _app_test()
     app.run()
     app.text_input[0].input("staff")
     app.text_input[1].input("test-password")
@@ -128,3 +134,17 @@ def test_failed_chat_turn_saves_safe_fallback_reply(
             ).fetchall()
         ]
     assert roles == ["user", "assistant"]
+
+    log_records = [
+        json.loads(line)
+        for line in (tmp_path / "copilot.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+    ]
+    failure = next(
+        record
+        for record in log_records
+        if record.get("event") == "error" and record.get("where") == "streamlit_chat"
+    )
+    assert failure["error"] == "Chat turn failed (RuntimeError)."

@@ -258,7 +258,7 @@ def _run_chat(
                 level="ERROR",
                 thread_id=thread_id,
                 where="chat",
-                error="Chat turn failed.",
+                error=f"Chat turn failed ({type(error).__name__}).",
             )
             final_text = friendly_turn_error(error)
 
