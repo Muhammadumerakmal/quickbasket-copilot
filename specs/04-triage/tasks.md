@@ -10,4 +10,4 @@
 - [x] 6 (R19–R23): Run regressions and finish the feature | Files: `README.md`, `specs/04-triage/spec.md`, `specs/04-triage/tasks.md` | Done when: all tests pass, lock and diff checks pass, and the spec status is Done.
 - [x] 7 (R19, R19-c): Harden invalid output and CLI failures | Files: `copilot/triage.py`, `copilot/cli.py`, `tests/test_triage.py` | Done when: malformed structured output returns a safe `other`/`needs_human` result, and missing model configuration exits with a clear message and no traceback.
 - [x] 8 (Assignment path): Rename the spec folder to `specs/04-triage/` | Files: `specs/04-triage/`, `specs/05-streamlit/` | Done when: the assignment's expected path exists and no existing spec work is lost.
-- [x] 9 (G11 bonus): Run the real triage evaluation once quota allows | Files: `evals/results.md` | Done when: the actual triage category score is recorded from a real model run. Final clean run: triage 11/12 (target ≥9/12).
+- [x] 9 (G11 bonus): Run the real triage evaluation once quota allows | Files: `evals/results.md` | Done when: the actual triage category score is recorded from a real model run. Latest clean run: triage 12/12 (target ≥9/12).

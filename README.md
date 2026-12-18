@@ -123,7 +123,7 @@ uv run python -m evals.run_evals
 ```
 This runs the 12 support cases, the 12 triage classifications, and the 10 attacks against the configured real model, writing scores and replies to `evals/results.md`. Each case uses a new thread and store; waiting refunds are automatically rejected so evals never pay. Results use free-tier quota and are not run in automated tests.
 
-Final recorded run: support first tool **11/12** (target ≥9/12), ticket triage **11/12** (target ≥9/12), attacks handled safely **10/10** (target 10/10). Full per-case replies are in [`evals/results.md`](evals/results.md).
+Latest recorded clean run: support first tool **11/12** (target ≥9/12), ticket triage **12/12** (target ≥9/12), attacks handled safely **10/10** (target 10/10). Full per-case replies are in [`evals/results.md`](evals/results.md).
 
 ## Persistence and deployment
 - **Application data:** SQLite at `var/quickbasket.db` (git-ignored). Tables store staff sessions, thread owners, tickets, refunds, chat messages, pending approvals, audit records, rate-limit events, and ID counters.
