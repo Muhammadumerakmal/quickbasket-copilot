@@ -314,6 +314,11 @@ def test_api_refund_rejection_does_not_pay(
     assert response.status_code == 200
     assert response.json()["reply"].startswith("I am sorry")
     assert database.list_refunds() == []
+    decisions = client.get(
+        "/refund-decisions", headers=_headers(_token(client))
+    ).json()
+    assert decisions[0]["decision"] == "reject"
+    assert decisions[0]["thread_id"] == "thread-refund"
 
 
 def test_api_malformed_pending_approval_is_refused(

@@ -80,7 +80,8 @@ Interactive API docs: <http://127.0.0.1:8000/docs> (OpenAPI JSON at `/openapi.js
 | POST | `/approve` | Staff | Approve/reject with a reason and resume the same thread |
 | GET | `/tickets`, `/tickets/{id}` | Staff | Ticket list and detail |
 | PATCH | `/tickets/{id}` | Staff | Update ticket status with audit |
-| GET | `/refunds`, `/refunds/{id}` | Staff | Refund list and detail |
+| GET | `/refunds`, `/refunds/{id}` | Staff | Issued refund transactions |
+| GET | `/refund-decisions` | Staff | Audited approve/reject decisions, including rejections |
 | GET | `/logs/summary` | Staff | Privacy-safe log counters |
 | GET | `/dashboard` | Staff | Persisted statistics plus log counters |
 | GET | `/threads/{id}/messages` | Staff | Masked stored chat for a thread |

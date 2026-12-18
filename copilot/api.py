@@ -136,6 +136,17 @@ class RefundOut(BaseModel):
     created_at: str
 
 
+class RefundDecisionOut(BaseModel):
+    """One audited staff refund decision, including rejections."""
+
+    id: int
+    created_at: str
+    actor: str
+    decision: Literal["approve", "reject"]
+    thread_id: str
+    requests: list[dict[str, Any]]
+
+
 class TicketStatusRequest(BaseModel):
     """A validated ticket status change."""
 
@@ -743,7 +754,12 @@ def create_app(
                 detail="This thread belongs to another staff session.",
             )
         if owner is None:
-            database.bind_thread_owner(payload.thread_id, actor)
+            try:
+                database.bind_thread_owner(payload.thread_id, actor)
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN, detail=str(error)
+                ) from error
 
         pending = database.get_pending(payload.thread_id)
         if pending is None:
@@ -930,6 +946,36 @@ def create_app(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Refund not found."
             )
         return _public_refund(row)
+
+    @app.get(
+        "/refund-decisions",
+        response_model=list[RefundDecisionOut],
+        tags=["staff"],
+    )
+    def refund_decisions(
+        actor: str = Depends(require_staff),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[dict[str, Any]]:
+        """List audited approve/reject decisions, including rejected refunds."""
+        del actor
+        decisions: list[dict[str, Any]] = []
+        for record in database.list_audit(limit):
+            action = str(record.get("action", ""))
+            if action not in {"refund_approve", "refund_reject"}:
+                continue
+            details = record.get("details", {})
+            requests = details.get("requests", []) if isinstance(details, dict) else []
+            decisions.append(
+                {
+                    "id": record["id"],
+                    "created_at": record["created_at"],
+                    "actor": _mask(record.get("actor")),
+                    "decision": action.removeprefix("refund_"),
+                    "thread_id": record.get("target"),
+                    "requests": requests if isinstance(requests, list) else [],
+                }
+            )
+        return decisions
 
     @app.get("/logs/summary", response_model=LogSummaryOut, tags=["staff"])
     def logs_summary(actor: str = Depends(require_staff)) -> dict[str, int]:
