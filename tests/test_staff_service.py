@@ -81,6 +81,8 @@ def test_staff_service_records_refund_decisions_and_audit(tmp_path: Path) -> Non
     assert len(audit) == 1
     assert audit[0]["action"] == "refund_reject"
     assert audit[0]["actor"] == "alice"
+    assert database.stats()["rejected_refunds"] == 1
+    assert database.stats()["approved_refunds"] == 0
 
 
 def test_staff_service_ticket_status_validation_and_audit(tmp_path: Path) -> None:

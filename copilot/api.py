@@ -573,6 +573,12 @@ def create_app(
             limits.login,
             limits.window_seconds,
         )
+        _allow(
+            database,
+            _rate_key(request, None, "login-ip"),
+            limits.login,
+            limits.window_seconds,
+        )
         if not authenticate(payload.username, payload.password):
             log_event(
                 resolved_log,
@@ -637,7 +643,7 @@ def create_app(
         limits: _Limits = request.app.state.limits
         _allow(
             database,
-            _rate_key(request, actor, f"chat:{payload.thread_id}"),
+            _rate_key(request, actor, "chat"),
             limits.chat,
             limits.window_seconds,
         )

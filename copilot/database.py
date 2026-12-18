@@ -539,7 +539,7 @@ class Database:
                     "SELECT COUNT(*) FROM refunds WHERE decision = 'approve'"
                 ),
                 "rejected_refunds": scalar(
-                    "SELECT COUNT(*) FROM refunds WHERE decision = 'reject'"
+                    "SELECT COUNT(*) FROM audit WHERE action = 'refund_reject'"
                 ),
                 "refund_amount": scalar(
                     "SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE decision = 'approve'"

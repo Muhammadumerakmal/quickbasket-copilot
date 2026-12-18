@@ -17,8 +17,15 @@ It helps staff answer customer questions, check orders, validate refunds, create
 ## 3. Commands
 - Install: `uv sync`
 - Check the model and key: `uv run python -m copilot.config`
-- Run tests: `uv run pytest`
-- Run the app: `uv run python -m copilot.cli chat`
+- Run tests: `uv run pytest -q`
+- Check the lockfile: `uv lock --check`
+- Run the CLI chat: `uv run python -m copilot.cli chat`
+- Run ticket triage: `uv run python -m copilot.cli triage "message"`
+- Run log summary: `uv run python -m copilot.cli logs [--last N]`
+- Generate a staff password hash: `uv run python -m copilot.auth`
+- Run the Streamlit console: `uv run streamlit run copilot/streamlit_app.py`
+- Run the FastAPI backend: `uv run uvicorn copilot.api:create_app --factory`
+- Run real evals (quota required): `uv run python -m evals.run_evals`
 
 ## 4. How we work
 - Follow Spec-Driven Development (SDD).
@@ -54,6 +61,10 @@ It helps staff answer customer questions, check orders, validate refunds, create
 - Validate every refund in Python.
 - Require staff approval before issuing refunds.
 - Never expose full phone numbers, CNICs, email addresses, or card numbers.
+- Never bypass staff authentication, thread ownership checks, or server-side rate limits.
+- Staff credentials and LangSmith keys come only from the environment; missing auth settings fail closed.
+- Persist records only through the PII-masking SQLite repository; never commit `var/`, `logs/`, or `.env`.
+- Frontend validation is never a security boundary; validate every API/Streamlit action server-side.
 
 ## 8. Logging rules
 - Follow the exact JSON Lines format in TECH-REQUIREMENTS.md.

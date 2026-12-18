@@ -741,10 +741,12 @@ def _render_tickets(database: Database, actor: str) -> None:
 def _render_refunds(database: Database) -> None:
     """Render actual refund transactions with filters."""
     st.title("Refunds")
-    st.caption("Actual approved and rejected refund transactions.")
+    st.caption(
+        "Actual issued refunds. Rejected decisions are recorded in the Audit trail."
+    )
 
     search = st.text_input("Search refunds", placeholder="Order, SKU, or reason")
-    decision = st.selectbox("Decision", ("All", "approve", "reject"))
+    decision = st.selectbox("Decision", ("All", "approve"))
     rows = database.list_refunds(
         search=search,
         decision=None if decision == "All" else decision,

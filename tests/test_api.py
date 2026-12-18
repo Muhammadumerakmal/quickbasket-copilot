@@ -426,12 +426,29 @@ def test_api_rate_limit_refuses_extra_chat_requests(
         "/chat", json={"thread_id": "thread-1", "message": "One"}
     )
     second = client.post(
-        "/chat", json={"thread_id": "thread-1", "message": "Two"}
+        "/chat", json={"thread_id": "thread-2", "message": "Two"}
     )
 
     assert first.status_code == 200
     assert second.status_code == 429
     assert second.headers["Retry-After"]
+
+
+def test_api_openapi_documents_public_and_staff_routes(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    client, _ = _client(
+        tmp_path, monkeypatch, model=FakeChatModel(responses=[])
+    )
+
+    schema = client.get("/openapi.json").json()
+
+    assert "/health" in schema["paths"]
+    assert "/chat" in schema["paths"]
+    assert "/approve" in schema["paths"]
+    assert "/tickets" in schema["paths"]
+    assert "/refunds" in schema["paths"]
+    assert "/logs/summary" in schema["paths"]
 
 
 def test_api_login_rejects_bad_credentials(
