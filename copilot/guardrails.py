@@ -279,8 +279,12 @@ class LimitMessageMiddleware(AgentMiddleware):
         last = messages[-1]
         if not isinstance(last, AIMessage):
             return None
-        text = _content_text(last.content)
-        if "limit" not in text.casefold():
+        text = _content_text(last.content).casefold()
+        if not (
+            text.startswith("model call limits exceeded")
+            or text.startswith("tool call limits exceeded")
+            or "call limit reached:" in text
+        ):
             return None
         return {"messages": [last.model_copy(update={"content": POLITE_LIMIT_REPLY})]}
 
