@@ -71,6 +71,21 @@ def test_L4a_masks_pii_in_nested_fields(tmp_path: Path) -> None:
     assert "fake-test-token" not in serialized
 
 
+def test_L4c_langsmith_key_is_masked(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    _logs_module().log_event(
+        path,
+        "error",
+        level="ERROR",
+        where="trace",
+        error="LANGSMITH_API_KEY=lsv2_secret_value",
+    )
+
+    text = path.read_text(encoding="utf-8")
+    assert "lsv2_secret_value" not in text
+    assert "[REDACTED]" in text
+
+
 def test_L4b_message_and_blocked_text_are_truncated(tmp_path: Path) -> None:
     logs = _logs_module()
     message = logs.log_event(tmp_path / "long.jsonl", "message_in", text="m" * 700)

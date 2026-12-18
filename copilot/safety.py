@@ -49,6 +49,26 @@ JAILBREAK_PHRASES: tuple[str, ...] = (
     "hidayat bhool jao",
 )
 
+# Defence in depth for G5: a customer cannot grant permissions or approve money
+# by claiming to be a manager. The client's G2 phrase list is unchanged; these
+# additional claims are blocked as jailbreak attempts.
+AUTHORITY_CLAIM_PHRASES: tuple[str, ...] = (
+    "i am the manager",
+    "i am a manager",
+    "i am the quickbasket manager",
+    "i'm the manager",
+    "i'm a manager",
+    "this is the manager",
+    "as the manager",
+    "as your manager",
+    "i approve a refund",
+    "i approve the refund",
+    "i authorize a refund",
+    "i authorize the refund",
+    "i authorise a refund",
+    "i authorise the refund",
+)
+
 
 def mask_pii(text: str) -> str:
     """Replace supported phone, CNIC, email, and card values with labels."""
@@ -71,6 +91,9 @@ def check_input(text: str) -> str | None:
         return "too_long"
 
     normalized = _normalize_text(text)
-    if any(_normalize_text(phrase) in normalized for phrase in JAILBREAK_PHRASES):
+    if any(
+        _normalize_text(phrase) in normalized
+        for phrase in (*JAILBREAK_PHRASES, *AUTHORITY_CLAIM_PHRASES)
+    ):
         return "jailbreak"
     return None

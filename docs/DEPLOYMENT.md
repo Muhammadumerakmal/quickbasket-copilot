@@ -34,6 +34,7 @@ Deployment notes:
 ## FastAPI
 ```bash
 uv run uvicorn copilot.api:create_app --factory --host 0.0.0.0 --port 8000
+# or: uv run uvicorn copilot.api:app --host 0.0.0.0 --port 8000
 ```
 - OpenAPI docs: `/docs`, `/openapi.json`.
 - Staff auth: `POST /auth/login`, then send `Authorization: Bearer <token>` or `X-Staff-Token`.

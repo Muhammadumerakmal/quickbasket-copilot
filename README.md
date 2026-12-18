@@ -64,6 +64,8 @@ Sign in with `STAFF_USERNAME` and the password whose hash is in `STAFF_PASSWORD_
 ### Run the FastAPI backend
 ```bash
 uv run uvicorn copilot.api:create_app --factory --host 127.0.0.1 --port 8000
+# or, using the module-level ASGI app:
+uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000
 ```
 
 Interactive API docs: <http://127.0.0.1:8000/docs> (OpenAPI JSON at `/openapi.json`).

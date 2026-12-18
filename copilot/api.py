@@ -979,3 +979,9 @@ def create_app(
         return database.list_audit(limit)
 
     return app
+
+
+# Convenience ASGI app for `uvicorn copilot.api:app`. Tests should use
+# `create_app(...)` so they can inject a fake model, temporary database, and
+# in-memory checkpointer.
+app = create_app()

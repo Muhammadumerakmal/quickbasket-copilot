@@ -11,7 +11,10 @@ from typing import Any
 from copilot.safety import mask_pii
 
 
-_API_KEY_PATTERN = re.compile(r"(?i)(?:AIza[0-9A-Za-z_-]{20,}|(?:GOOGLE|GEMINI)_API_KEY\s*=\s*)[^\s,;]+")
+_API_KEY_PATTERN = re.compile(
+    r"(?i)(?:AIza[0-9A-Za-z_-]{20,}|LSV2_[0-9A-Za-z_-]{10,}|"
+    r"(?:GOOGLE|GEMINI|LANGSMITH)_API_KEY\s*=\s*)[^\s,;]+"
+)
 _BEARER_PATTERN = re.compile(r"(?i)Bearer\s+[A-Za-z0-9._~-]+")
 _EVENT_LEVELS = {
     "message_in": "INFO",
