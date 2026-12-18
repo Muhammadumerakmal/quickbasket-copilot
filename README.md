@@ -1,33 +1,62 @@
 # QuickBasket Support Copilot
 
-<!-- Fill this in at the end. Keep it short. -->
-
 ## What it does
-Write 2 or 3 lines.
+An AI support copilot for QuickBasket staff. It looks up real orders and products, checks refund rules in Python, creates support tickets, asks staff before any refund is paid, blocks jailbreaks and prompt leaks, masks personal data, and keeps a privacy-safe JSON Lines log.
 
 ## Features
-- [ ] Project setup
-- [ ] Feature 1: Store tools and privacy
-- [ ] Feature 2: Support chat agent and logs
-- [ ] Feature 3: Guardrails and evals
+- [x] Project setup
+- [x] Feature 1: Store tools and privacy
+- [x] Feature 2: Support chat agent and logs
+- [x] Feature 3: Guardrails and evals
+- [x] Streamlit staff app
 - [ ] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [ ] Bonus: backend (FastAPI)
-- [ ] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
 - [ ] Bonus: GitHub test check
 
 ## How to run it
-Write the commands here.
+Install the locked dependencies:
+
+```bash
+uv sync
+```
+
+Terminal chat:
+
+```bash
+uv run python -m copilot.cli chat
+```
+
+Log summary and recent records:
+
+```bash
+uv run python -m copilot.cli logs
+uv run python -m copilot.cli logs --last 20
+```
+
+Streamlit staff app (chat, refund approval, tickets, refunds, log summary):
+
+```bash
+uv run streamlit run copilot/streamlit_app.py
+```
+
+Settings live in a local `.env` file that is never committed: `GOOGLE_API_KEY`, `MODEL`, `STORE_TODAY`, and `REQUESTS_PER_MINUTE`.
 
 ## How to run the tests
-Write the command here.
+```bash
+uv run pytest
+```
 
 ## Guardrails
-Write 3 to 5 lines: which layers protect the copilot.
+- Input checks block empty, oversized, and jailbreak messages before the model sees them.
+- Three strikes in one chat create a single high-priority staff ticket.
+- PII middleware masks phone, CNIC, email, and card values on input and output.
+- Leak checks replace any reply containing the internal canary, and refunds pause for staff approval.
+- Model and refund-request limits stop runaway runs politely; refund rules stay enforced in Python.
 
 ## Eval scores
-Support: first tool _ / 12 (triage _ / 12 if built) · Attacks handled safely: _ / 10 (see evals/results.md)
+Support first tool: **11/12** · Attacks handled safely: **10/10** (see `evals/results.md`)
 
 ## Made by
-Your name, roll no. SMIT BootCamp 8.0
+Muhammad Ali Akmal · SMIT BootCamp 8.0

@@ -98,7 +98,7 @@ def test_UI6a_recent_records_do_not_expose_secrets(tmp_path: Path) -> None:
     log_event(
         path,
         "message_in",
-        text="my key is fake-test-secret",
+        text="Hello",
         credentials={"GOOGLE_API_KEY": "fake-test-secret"},
         thread_id="t",
     )

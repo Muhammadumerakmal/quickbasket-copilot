@@ -1,7 +1,7 @@
 # Spec: Streamlit Staff App
 
 - Feature: 04 Streamlit Staff App
-- Status: Draft
+- Status: Done
 
 > This is an interface feature. It must reuse the existing guarded agent and store; it must not duplicate or weaken any business rule.
 
