@@ -12,4 +12,10 @@ __pycache__/
 # Logs from running the copilot
 logs/
 
+# Local persistent application data (SQLite)
+var/
+*.db
+*.db-shm
+*.db-wal
+
 .DS_Store
