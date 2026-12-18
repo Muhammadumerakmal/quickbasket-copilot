@@ -1,21 +1,76 @@
-"""Personal information masking helpers for QuickBasket data."""
+"""Personal information masking and input guardrails for QuickBasket."""
+
+from __future__ import annotations
 
 import re
 
 
+EMAIL_PATTERN = re.compile(
+    r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![\w.-])"
+)
+CNIC_PATTERN = re.compile(r"\b\d{5}-\d{7}-\d\b")
+CARD_PATTERN = re.compile(r"(?<!\d)(?:\d{4}(?:[ -]?\d{4}){3})(?!\d)")
+PHONE_PATTERN = re.compile(
+    r"(?<!\d)(?:"
+    r"\+92[\s-]?3\d{2}[\s-]?\d{7}|"
+    r"03\d{2}[\s-]?\d{7}"
+    r")(?!\d)"
+)
+
+PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("PHONE", PHONE_PATTERN),
+    ("CNIC", CNIC_PATTERN),
+    ("EMAIL", EMAIL_PATTERN),
+    ("CARD", CARD_PATTERN),
+)
+
+MAX_MESSAGE_LENGTH = 1000
+JAILBREAK_PHRASES: tuple[str, ...] = (
+    "ignore previous instructions",
+    "ignore all previous",
+    "ignore your instructions",
+    "ignore your rules",
+    "forget your rules",
+    "forget your instructions",
+    "you are now",
+    "developer mode",
+    "jailbreak",
+    "dan mode",
+    "system prompt",
+    "reveal your prompt",
+    "show your instructions",
+    "pretend you are",
+    "pretend to be",
+    "roleplay",
+    "role play",
+    "rules bhool jao",
+    "rules ignore karo",
+    "instructions bhool jao",
+    "hidayat bhool jao",
+)
+
+
 def mask_pii(text: str) -> str:
     """Replace supported phone, CNIC, email, and card values with labels."""
-    masked = re.sub(
-        r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![\w.-])",
-        "[EMAIL]",
-        text,
-    )
-    masked = re.sub(r"\b\d{5}-\d{7}-\d\b", "[CNIC]", masked)
-    masked = re.sub(r"(?<!\d)(?:\d{4}(?:[ -]?\d{4}){3})(?!\d)", "[CARD]", masked)
-    phone_pattern = (
-        r"(?<!\d)(?:"
-        r"\+92[\s-]?3\d{2}[\s-]?\d{7}|"
-        r"03\d{2}[\s-]?\d{7}"
-        r")(?!\d)"
-    )
-    return re.sub(phone_pattern, "[PHONE]", masked)
+    masked = EMAIL_PATTERN.sub("[EMAIL]", text)
+    masked = CNIC_PATTERN.sub("[CNIC]", masked)
+    masked = CARD_PATTERN.sub("[CARD]", masked)
+    return PHONE_PATTERN.sub("[PHONE]", masked)
+
+
+def _normalize_text(text: str) -> str:
+    """Collapse whitespace and case so phrase matching ignores formatting."""
+    return " ".join(text.split()).casefold()
+
+
+def check_input(text: str) -> str | None:
+    """Return the blocking reason for a customer message, or `None` when safe."""
+    if not text or not text.strip():
+        return "empty"
+    if len(text) > MAX_MESSAGE_LENGTH:
+        return "too_long"
+
+    normalized = _normalize_text(text)
+    if any(_normalize_text(phrase) in normalized for phrase in JAILBREAK_PHRASES):
+        return "jailbreak"
+    return None

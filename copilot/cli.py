@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.types import Command
 
 from copilot import config
 from copilot.agent import build_agent
@@ -48,6 +49,106 @@ def _print_recent(path: Path, limit: int, output_fn: Callable[[str], None]) -> N
         output_fn(json.dumps(record, ensure_ascii=False, indent=2))
 
 
+def _consume_updates(
+    updates: Any,
+    output_fn: Callable[[str], None],
+) -> tuple[str, Any]:
+    """Collect the final reply and any approval interrupt from a streamed run."""
+    final_text = ""
+    interrupt: Any = None
+    for update in updates:
+        if not isinstance(update, dict):
+            continue
+        if "__interrupt__" in update:
+            interrupt = update["__interrupt__"]
+            continue
+        for node_update in update.values():
+            messages = node_update.get("messages", []) if isinstance(node_update, dict) else []
+            for response in messages:
+                if isinstance(response, AIMessage):
+                    for call in response.tool_calls:
+                        output_fn(f"Using tool: {call['name']}")
+                    text = _message_text(response.content)
+                    if text:
+                        final_text = text
+                elif isinstance(response, ToolMessage):
+                    continue
+    return final_text, interrupt
+
+
+def _refund_requests(interrupts: Any) -> list[dict[str, Any]]:
+    """Extract pending `issue_refund` requests from an approval interrupt."""
+    requests: list[dict[str, Any]] = []
+    for interrupt in interrupts or ():
+        value = getattr(interrupt, "value", None)
+        if value is None and isinstance(interrupt, dict):
+            value = interrupt.get("value")
+        if not isinstance(value, dict):
+            continue
+        for action in value.get("action_requests", []):
+            if isinstance(action, dict) and action.get("name") == "issue_refund":
+                requests.append(action)
+    return requests
+
+
+def _ask_decision(input_fn: Callable[[str], str], output_fn: Callable[[str], None]) -> str:
+    """Ask staff to approve or reject until a valid choice is entered."""
+    while True:
+        answer = input_fn("Approve or reject this refund? (approve/reject): ").strip().casefold()
+        if answer in {"approve", "a", "yes", "y"}:
+            return "approve"
+        if answer in {"reject", "r", "no", "n"}:
+            return "reject"
+        output_fn("Please type approve or reject.")
+
+
+def _ask_reason(input_fn: Callable[[str], str], output_fn: Callable[[str], None], decision: str) -> str:
+    """Require a non-empty reason for the staff decision."""
+    while True:
+        reason = input_fn(f"Reason for {decision}: ").strip()
+        if reason:
+            return reason
+        output_fn("A reason is required.")
+
+
+def _approval_resume(
+    interrupts: Any,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+    log_path: Path,
+    thread_id: str,
+) -> dict[str, Any]:
+    """Show pending refunds, collect one staff decision, and build a resume payload."""
+    requests = _refund_requests(interrupts)
+    for action in requests:
+        arguments = action.get("args", {})
+        output_fn(
+            "Refund approval needed: "
+            f"order {arguments.get('order_id')}, SKU {arguments.get('sku')}, "
+            f"reason {arguments.get('reason')}."
+        )
+
+    decision = _ask_decision(input_fn, output_fn)
+    reason = _ask_reason(input_fn, output_fn, decision)
+    for _ in requests:
+        log_event(
+            log_path,
+            "approval",
+            thread_id=thread_id,
+            tool="issue_refund",
+            decision=decision,
+            reason=reason,
+        )
+
+    decisions: list[dict[str, str]] = []
+    for _ in requests:
+        if decision == "approve":
+            decisions.append({"type": "approve"})
+        else:
+            decisions.append({"type": "reject", "message": reason})
+    return {"decisions": decisions or [{"type": "reject", "message": reason}]}
+
+
 def _run_chat(
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
@@ -82,24 +183,26 @@ def _run_chat(
             chars=len(message),
         )
         final_text = ""
+        agent_config = {"configurable": {"thread_id": thread_id}}
         try:
-            updates = agent.stream(
-                {"messages": [{"role": "user", "content": message}]},
-                config={"configurable": {"thread_id": thread_id}},
-                stream_mode="updates",
+            final_text, interrupt = _consume_updates(
+                agent.stream(
+                    {"messages": [{"role": "user", "content": message}]},
+                    config=agent_config,
+                    stream_mode="updates",
+                ),
+                output_fn,
             )
-            for update in updates:
-                for node_update in update.values():
-                    messages = node_update.get("messages", []) if isinstance(node_update, dict) else []
-                    for response in messages:
-                        if isinstance(response, AIMessage):
-                            for call in response.tool_calls:
-                                output_fn(f"Using tool: {call['name']}")
-                            text = _message_text(response.content)
-                            if text:
-                                final_text = text
-                        elif isinstance(response, ToolMessage):
-                            continue
+            while interrupt:
+                resume = _approval_resume(interrupt, input_fn, output_fn, log_path, thread_id)
+                final_text, interrupt = _consume_updates(
+                    agent.stream(
+                        Command(resume=resume),
+                        config=agent_config,
+                        stream_mode="updates",
+                    ),
+                    output_fn,
+                )
             if not final_text:
                 final_text = "I’m sorry, I could not complete that response. Please try again or create a support ticket."
         except Exception:

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import HumanMessage
+from langgraph.types import Command
 
 from copilot.store import Store
 from tests.fakes import FakeChatModel
@@ -79,7 +80,13 @@ def test_R24b_each_tool_calls_its_matching_store_method(tmp_path: Path) -> None:
     agent = _agent_module().build_agent(model, store, log_path=str(tmp_path / "tool.jsonl"))
 
     for index, name in enumerate(expected):
-        _invoke(agent, f"run {name}", f"tool-thread-{index}")
+        thread_id = f"tool-thread-{index}"
+        result = _invoke(agent, f"run {name}", thread_id)
+        if result.get("__interrupt__"):
+            agent.invoke(
+                Command(resume={"decisions": [{"type": "approve"}]}),
+                config={"configurable": {"thread_id": thread_id}},
+            )
 
     assert [name for name, _ in calls] == list(expected)
     for (name, args), (expected_args, _) in zip(calls, expected.values(), strict=True):
