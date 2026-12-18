@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -34,7 +35,7 @@ from copilot.staff_service import (
 
 
 LOG_PATH = Path("logs/copilot.jsonl")
-DB_PATH = Path(os.getenv("QUICKBASKET_DB", "var/quickbasket.db"))
+DEFAULT_DB_PATH = Path("var/quickbasket.db")
 FALLBACK_REPLY = (
     "I’m sorry, I could not complete that response. "
     "Please try again or create a support ticket."
@@ -54,6 +55,11 @@ TICKET_CATEGORIES = (
 )
 TICKET_PRIORITIES = ("low", "normal", "high", "urgent")
 _SESSION_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
+
+
+def _db_path() -> Path:
+    """Resolve the database path at runtime so environment changes apply."""
+    return Path(os.getenv("QUICKBASKET_DB", str(DEFAULT_DB_PATH)))
 
 
 def _message_text(content: Any) -> str:
@@ -301,8 +307,8 @@ def _startup() -> tuple[Database, SqliteSaver]:
     )
     _inject_theme()
     try:
-        database = _database(str(DB_PATH))
-        checkpointer = _checkpointer(str(DB_PATH))
+        database = _database(str(_db_path()))
+        checkpointer = _checkpointer(str(_db_path()))
     except Exception:
         st.error(
             "Secure support storage is unavailable. The console cannot start safely."
@@ -341,7 +347,7 @@ def _login(database: Database) -> None:
     with st.form("staff_login"):
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
-        submitted = st.form_submit_button("Sign in", use_container_width=True)
+        submitted = st.form_submit_button("Sign in", width="stretch")
 
     if submitted:
         bucket = f"login:{username.strip().lower()}"
@@ -371,15 +377,21 @@ def _login(database: Database) -> None:
 def _ensure_session(database: Database, actor: str) -> tuple[str, str]:
     """Bind the browser token to the authenticated user and return its thread."""
     token = _query_token()
-    if token:
-        session = database.get_session(token)
-        if session is not None and session["username"] == actor:
-            return token, str(session["thread_id"])
+    session = database.get_session(token) if token else None
+    if session is None or session["username"] != actor:
+        token = secrets.token_urlsafe(32)
+        session = database.bind_session(token, actor)
+        _set_query_token(token)
 
-    token = secrets.token_urlsafe(32)
-    session = database.bind_session(token, actor)
-    _set_query_token(token)
-    return token, str(session["thread_id"])
+    thread_id = str(session["thread_id"])
+    owner = database.thread_owner(thread_id)
+    if owner is None:
+        database.bind_thread_owner(thread_id, actor)
+    elif owner != actor:
+        thread_id = str(uuid4())
+        database.set_current_thread(str(token), thread_id)
+        database.bind_thread_owner(thread_id, actor)
+    return str(token), thread_id
 
 
 def _allow(database: Database, bucket: str, limit: int) -> bool:
@@ -426,8 +438,12 @@ def _stream_turn(
     payload: Any,
     thread_id: str,
     label: str,
-) -> tuple[str, Any]:
-    """Run one guarded turn and render live tool progress."""
+) -> tuple[str, Any, bool]:
+    """Run one guarded turn and render live tool progress.
+
+    Returns `(final_text, interrupt, failed)`. A failed turn keeps any pending
+    approval intact instead of silently clearing security state.
+    """
     try:
         with st.status(label, expanded=True) as status:
             final_text, interrupt, _ = consume_updates(
@@ -442,7 +458,7 @@ def _stream_turn(
                 label="Waiting for staff approval" if interrupt else "Completed",
                 state="complete" if not interrupt else "running",
             )
-        return final_text, interrupt
+        return final_text, interrupt, False
     except Exception:
         log_event(
             LOG_PATH,
@@ -453,14 +469,14 @@ def _stream_turn(
             error="Chat turn failed.",
         )
         st.error("The copilot could not complete that turn safely. Please try again.")
-        return "", None
+        return "", None, True
 
 
 def _save_assistant(thread_id: str, text: str) -> None:
     """Persist and log one guarded assistant reply."""
     reply = display_text(text or FALLBACK_REPLY)
     log_event(LOG_PATH, "message_out", thread_id=thread_id, text=reply)
-    _database(str(DB_PATH)).insert_message(thread_id, "assistant", reply)
+    _database(str(_db_path())).insert_message(thread_id, "assistant", reply)
 
 
 def _handle_chat(
@@ -484,12 +500,14 @@ def _handle_chat(
     )
     database.insert_message(thread_id, "user", display_text(message))
 
-    final_text, interrupt = _stream_turn(
+    final_text, interrupt, failed = _stream_turn(
         agent,
         {"messages": [{"role": "user", "content": message}]},
         thread_id,
         "Thinking",
     )
+    if failed:
+        return
     if interrupt:
         requests = pending_requests(interrupt)
         if requests:
@@ -505,7 +523,7 @@ def _handle_chat(
 
 def _render_thread(thread_id: str) -> None:
     """Render persisted messages for the active thread."""
-    for message in _database(str(DB_PATH)).list_messages(thread_id):
+    for message in _database(str(_db_path())).list_messages(thread_id):
         role = "user" if message["role"] == "user" else "assistant"
         with st.chat_message(role):
             st.markdown(display_text(message["content"]))
@@ -554,7 +572,7 @@ def _render_approval(
             captions=["Pay the refund", "Refuse the refund"],
         )
         reason = st.text_input("Reason (required)", max_chars=200)
-        submitted = st.form_submit_button("Record decision", use_container_width=True)
+        submitted = st.form_submit_button("Record decision", width="stretch")
 
     if submitted:
         if not _allow(database, f"approval:{actor}", APPROVAL_LIMIT):
@@ -569,7 +587,8 @@ def _render_approval(
                     decision=decision,
                     reason=reason,
                     log_path=LOG_PATH,
-                    session_owner=database.session_owner(token),
+                    session_owner=database.thread_owner(thread_id)
+                    or database.session_owner(token),
                 )
             except ActionError as error:
                 record_staff_event(
@@ -582,13 +601,21 @@ def _render_approval(
                 )
                 st.error(str(error))
             else:
-                final_text, interrupt = _stream_turn(
+                final_text, interrupt, failed = _stream_turn(
                     agent,
                     Command(resume=approval_decisions(requests, decision, reason)),
                     thread_id,
                     "Applying decision",
                 )
-                if interrupt:
+                if failed:
+                    record_staff_event(
+                        database=database,
+                        actor=actor,
+                        action="refund_resume_failed",
+                        target=thread_id,
+                        log_path=LOG_PATH,
+                    )
+                elif interrupt:
                     new_requests = pending_requests(interrupt)
                     database.set_pending(thread_id, thread_id, new_requests)
                 else:
@@ -630,7 +657,7 @@ def _render_dashboard(database: Database) -> None:
                 }
                 for row in audit
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:
@@ -671,7 +698,7 @@ def _render_tickets(database: Database, actor: str) -> None:
             }
             for row in rows
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -682,7 +709,7 @@ def _render_tickets(database: Database, actor: str) -> None:
             format_func=lambda value: f"{value} — {next((display_text(row['summary']) for row in rows if row['ticket_id'] == value), '')}",
         )
         new_status = st.selectbox("New status", TICKET_STATUSES)
-        submitted = st.form_submit_button("Update status", use_container_width=True)
+        submitted = st.form_submit_button("Update status", width="stretch")
 
     if submitted:
         if not _allow(database, f"ticket-action:{actor}", TICKET_ACTION_LIMIT):
@@ -697,6 +724,14 @@ def _render_tickets(database: Database, actor: str) -> None:
                     log_path=LOG_PATH,
                 )
             except ActionError as error:
+                record_staff_event(
+                    database=database,
+                    actor=actor,
+                    action="ticket_status_failed",
+                    target=ticket_id,
+                    log_path=LOG_PATH,
+                    details={"error": str(error)},
+                )
                 st.error(str(error))
             else:
                 st.success(f"{ticket_id} updated to {new_status}.")
@@ -734,7 +769,7 @@ def _render_refunds(database: Database) -> None:
             }
             for row in rows
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -758,7 +793,7 @@ def _render_audit(database: Database) -> None:
             }
             for row in rows
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -795,7 +830,7 @@ def _sidebar(
     st.sidebar.markdown("## QuickBasket")
     st.sidebar.caption("Support operations console")
     st.sidebar.markdown(
-        f"<span class='qb-pill'>STAFF</span> {display_text(actor)}",
+        f"<span class='qb-pill'>STAFF</span> {html.escape(display_text(actor))}",
         unsafe_allow_html=True,
     )
     st.sidebar.caption(f"Thread {thread_id[:8]}")
@@ -805,10 +840,12 @@ def _sidebar(
         label_visibility="collapsed",
     )
     st.sidebar.divider()
-    if st.sidebar.button("New chat", use_container_width=True):
-        database.set_current_thread(token, str(uuid4()))
+    if st.sidebar.button("New chat", width="stretch"):
+        new_thread = str(uuid4())
+        database.set_current_thread(token, new_thread)
+        database.bind_thread_owner(new_thread, actor)
         st.rerun()
-    if st.sidebar.button("Sign out", use_container_width=True):
+    if st.sidebar.button("Sign out", width="stretch"):
         record_staff_event(
             database=database,
             actor=actor,
@@ -831,10 +868,10 @@ def main() -> None:
         _login(database)
     actor = str(st.session_state.actor)
     token, thread_id = _ensure_session(database, actor)
-    agent = _get_agent(database, checkpointer, actor, thread_id)
 
     page = _sidebar(database, actor, token, thread_id)
     if page == "Chat":
+        agent = _get_agent(database, checkpointer, actor, thread_id)
         _render_chat(database, agent, actor, token, thread_id)
     elif page == "Dashboard":
         _render_dashboard(database)

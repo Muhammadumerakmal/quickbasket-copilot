@@ -1,7 +1,7 @@
 # Spec: Production Support Platform
 
 - Feature: 06 Production UI/UX and Security Upgrade
-- Status: Draft
+- Status: Checked
 
 ## 1. Goal
 Upgrade the Streamlit copilot into a staff support console with real persisted tickets, refunds, chat history, approvals, audit records, authentication, and rate limits. The UI must use real data only and must not become a security boundary.
@@ -95,7 +95,7 @@ The current `Store` keeps tickets and refunds in memory and the agent uses an in
 ## 7. Not included
 - External managed databases, paid services, or multi-instance deployment.
 - SSO, email, SMS, WhatsApp, real payments, or customer accounts.
-- Merging the unreviewed triage branch.
+- Implementing ticket triage or other bonus features (handled separately).
 - Weakening Features 1–5 guardrails, business rules, or tests.
 
 ## 8. Questions and client answers

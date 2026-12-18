@@ -44,6 +44,11 @@ def _mask_value(value: Any) -> Any:
     return value
 
 
+def mask_data(value: Any) -> Any:
+    """Return a copy with personal data and credentials masked recursively."""
+    return _mask_value(value)
+
+
 def log_event(path: str | Path, event: str, level: str = "INFO", **fields: Any) -> dict[str, Any]:
     """Append one masked JSON event to `path` and return the logged record."""
     if event == "message_in" and "chars" not in fields and isinstance(fields.get("text"), str):

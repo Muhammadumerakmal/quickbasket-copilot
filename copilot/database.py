@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from copilot.logs import mask_data
+
 
 OPEN_TICKET_STATUSES = ("open", "in_progress")
 TICKET_STATUSES = ("open", "in_progress", "resolved", "closed")
@@ -54,6 +56,12 @@ class Database:
                     token TEXT PRIMARY KEY,
                     username TEXT NOT NULL,
                     current_thread TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS thread_owners (
+                    thread_id TEXT PRIMARY KEY,
+                    username TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
 
@@ -217,6 +225,34 @@ class Database:
         with self._lock, self._connection:
             self._connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
 
+    def bind_thread_owner(self, thread_id: str, username: str) -> None:
+        """Bind a chat thread to one authenticated user, refusing takeover."""
+        normalized = username.strip()
+        if not normalized:
+            raise ValueError("An authenticated owner is required.")
+        with self._lock, self._connection:
+            row = self._connection.execute(
+                "SELECT username FROM thread_owners WHERE thread_id = ?",
+                (thread_id,),
+            ).fetchone()
+            if row is not None:
+                if row["username"] != normalized:
+                    raise ValueError("This thread belongs to another staff session.")
+                return
+            self._connection.execute(
+                "INSERT INTO thread_owners(thread_id, username, created_at) VALUES (?, ?, ?)",
+                (thread_id, normalized, _now()),
+            )
+
+    def thread_owner(self, thread_id: str) -> str | None:
+        """Return the staff owner of a chat thread, if one is bound."""
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT username FROM thread_owners WHERE thread_id = ?",
+                (thread_id,),
+            ).fetchone()
+        return str(row["username"]) if row is not None else None
+
     def insert_ticket(self, record: dict[str, Any]) -> None:
         """Persist one ticket record."""
         with self._lock, self._connection:
@@ -227,7 +263,7 @@ class Database:
                 (
                     record["ticket_id"],
                     record["session_id"],
-                    record["summary"],
+                    mask_data(record["summary"]),
                     record["category"],
                     record["priority"],
                     record.get("order_id"),
@@ -301,7 +337,7 @@ class Database:
                     record["session_id"],
                     record["order_id"],
                     record["sku"],
-                    record["reason"],
+                    mask_data(record["reason"]),
                     record["amount"],
                     record["decision"],
                     record["actor"],
@@ -342,13 +378,21 @@ class Database:
             rows = self._connection.execute(query, params).fetchall()
         return [dict(row) for row in rows]
 
+    def get_refund(self, refund_id: str) -> dict[str, Any] | None:
+        """Return one persisted refund record."""
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM refunds WHERE refund_id = ?", (refund_id,)
+            ).fetchone()
+        return dict(row) if row is not None else None
+
     def insert_message(self, session_id: str, role: str, content: str) -> None:
         """Persist one chat message."""
         with self._lock, self._connection:
             self._connection.execute(
                 "INSERT INTO chat_messages(session_id, role, content, created_at) "
                 "VALUES (?, ?, ?, ?)",
-                (session_id, role, content, _now()),
+                (session_id, role, mask_data(content), _now()),
             )
 
     def list_messages(self, session_id: str) -> list[dict[str, Any]]:
@@ -374,7 +418,12 @@ class Database:
                 "ON CONFLICT(session_id) DO UPDATE SET "
                 "thread_id = excluded.thread_id, requests = excluded.requests, "
                 "created_at = excluded.created_at",
-                (session_id, thread_id, json.dumps(requests, ensure_ascii=False), _now()),
+                (
+                    session_id,
+                    thread_id,
+                    json.dumps(mask_data(requests), ensure_ascii=False),
+                    _now(),
+                ),
             )
 
     def get_pending(self, session_id: str) -> dict[str, Any] | None:
@@ -412,7 +461,13 @@ class Database:
             self._connection.execute(
                 "INSERT INTO audit(created_at, actor, action, target, details) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (_now(), actor, action, target, json.dumps(details or {}, ensure_ascii=False)),
+                (
+                    _now(),
+                    actor,
+                    action,
+                    target,
+                    json.dumps(mask_data(details or {}), ensure_ascii=False),
+                ),
             )
 
     def list_audit(self, limit: int = 200) -> list[dict[str, Any]]:

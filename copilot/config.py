@@ -6,6 +6,8 @@ from dotenv import load_dotenv
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_google_genai import ChatGoogleGenerativeAI
 
+from copilot.tracing import configure_tracing
+
 
 load_dotenv()
 
@@ -17,6 +19,7 @@ def store_today() -> str:
 
 def get_model() -> ChatGoogleGenerativeAI:
     """Build the configured Gemini chat model with retries and request limiting."""
+    configure_tracing()
     api_key = os.getenv("GOOGLE_API_KEY", "").strip()
     if not api_key:
         raise ValueError("GOOGLE_API_KEY is missing. Add it to your local .env file.")

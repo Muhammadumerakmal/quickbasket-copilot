@@ -59,6 +59,19 @@ def test_database_sessions_and_thread_isolation(tmp_path: Path) -> None:
     assert database.session_owner("token-a") is None
 
 
+def test_database_thread_owners_refuse_takeover(tmp_path: Path) -> None:
+    database = _db(tmp_path)
+
+    database.bind_thread_owner("thread-1", "alice")
+    assert database.thread_owner("thread-1") == "alice"
+    database.bind_thread_owner("thread-1", "alice")
+    with pytest.raises(ValueError):
+        database.bind_thread_owner("thread-1", "bob")
+    assert database.thread_owner("thread-2") is None
+    with pytest.raises(ValueError):
+        database.bind_thread_owner("thread-2", "  ")
+
+
 def test_database_tickets_filters_and_status(tmp_path: Path) -> None:
     database = _db(tmp_path)
     _ticket(database, ticket_id=database.next_id("T"), summary="Broken kettle", priority="high")
@@ -162,3 +175,52 @@ def test_database_reopens_with_persisted_data(tmp_path: Path) -> None:
     second.initialize()
     assert len(second.list_tickets()) == 1
     assert second.next_id("T") == "T-0002"
+
+
+def test_database_masks_personal_data_before_storage(tmp_path: Path) -> None:
+    database = _db(tmp_path)
+    _ticket(
+        database,
+        summary="Call 0300-1234567, CNIC 12345-1234567-1",
+    )
+    database.insert_message(
+        "thread-1",
+        "user",
+        "Email name@example.com or card 4111 1111 1111 1111",
+    )
+    database.set_pending(
+        "thread-1",
+        "thread-1",
+        [
+            {
+                "name": "issue_refund",
+                "args": {"reason": "Call 0300-1234567"},
+            }
+        ],
+    )
+    database.record_audit(
+        "alice",
+        "refund_approve",
+        "thread-1",
+        {
+            "reason": "Customer 0300-1234567",
+            "api_key": "should-never-be-stored",
+        },
+    )
+
+    summary = database.list_tickets()[0]["summary"]
+    assert "[PHONE]" in summary
+    assert "[CNIC]" in summary
+    assert "0300-1234567" not in summary
+
+    message = database.list_messages("thread-1")[0]["content"]
+    assert "[EMAIL]" in message
+    assert "[CARD]" in message
+
+    pending = database.get_pending("thread-1")
+    assert pending is not None
+    assert pending["requests"][0]["args"]["reason"] == "Call [PHONE]"
+
+    details = database.list_audit()[0]["details"]
+    assert details["reason"] == "Customer [PHONE]"
+    assert details["api_key"] == "[REDACTED]"

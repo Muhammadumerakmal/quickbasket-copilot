@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from copilot.store import normalize_order_id
+from copilot.tracing import safe_trace_input
 
 
 TicketCategory = Literal[
@@ -156,7 +157,7 @@ def triage_message(text: str, model: Any) -> TicketTriage:
     """
     try:
         structured_model = model.with_structured_output(TicketTriage)
-        result = structured_model.invoke(text)
+        result = structured_model.invoke(safe_trace_input(text))
         triage = _parse_triage(result)
     except (ValidationError, TypeError, ValueError, KeyError):
         triage = _safe_fallback(text)

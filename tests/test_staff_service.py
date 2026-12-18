@@ -137,6 +137,26 @@ def test_staff_service_ticket_status_validation_and_audit(tmp_path: Path) -> Non
         )
 
 
+def test_staff_service_audit_masks_personal_data(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    log_path = tmp_path / "audit.jsonl"
+
+    record_refund_decision(
+        database=database,
+        actor="alice",
+        session_id="thread-1",
+        requests=REQUESTS,
+        decision="reject",
+        reason="Call 0300-1234567 before rejecting",
+        log_path=log_path,
+    )
+
+    details = database.list_audit()[0]["details"]
+    assert details["reason"] == "Call [PHONE] before rejecting"
+    serialized = log_path.read_text(encoding="utf-8")
+    assert "0300-1234567" not in serialized
+
+
 def test_staff_service_dashboard_snapshot_matches_database(tmp_path: Path) -> None:
     database = _database(tmp_path)
     log_path = tmp_path / "audit.jsonl"

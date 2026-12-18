@@ -250,6 +250,28 @@ def test_R19e_none_output_falls_back_without_network_or_second_call() -> None:
     assert len(model.structured_schemas) == 1
 
 
+def test_R19g_triage_masks_pii_before_the_structured_model_call() -> None:
+    message = "Call 0300-1234567 about order QB-1001"
+    model = FakeChatModel(
+        responses=[],
+        structured_responses=[
+            {
+                "category": "refund",
+                "priority": "normal",
+                "language": "english",
+                "order_id": "QB-1001",
+                "summary": "Customer called about a refund",
+                "needs_human": False,
+            }
+        ],
+    )
+
+    result = triage_message(message, model)
+
+    assert model.structured_inputs == ["Call [PHONE] about order QB-1001"]
+    assert result.order_id == "QB-1001"
+
+
 def test_R19f_cli_triage_missing_configuration_is_friendly(
     monkeypatch: Any,
     capsys: Any,

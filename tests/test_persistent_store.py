@@ -61,3 +61,13 @@ def test_persistent_store_keeps_existing_store_validation(tmp_path: Path) -> Non
     bad_ticket = store.create_ticket("x" * 201, "other", "normal")
     assert bad_ticket["ok"] is False
     assert database.list_tickets() == []
+
+
+def test_persistent_store_masks_ticket_personal_data(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    store = PersistentStore(database, session_id="thread-a", actor="alice", today="2026-12-21")
+
+    result = store.create_ticket("Call 0300-1234567", "other", "normal")
+
+    assert result["ok"] is True
+    assert database.list_tickets()[0]["summary"] == "Call [PHONE]"
