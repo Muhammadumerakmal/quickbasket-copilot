@@ -1,6 +1,6 @@
 # Plan: Streamlit Staff App
 
-- Spec: specs/04-streamlit/spec.md
+- Spec: specs/05-streamlit/spec.md
 
 ## 1. Approach
 Add one Streamlit module that renders a chat page and a staff panel. The module keeps a `Store` and guarded agent in Streamlit session state, streams agent updates to show tool names, and pauses on human-in-the-loop refund interrupts. Pure helpers handle update collection, interrupt extraction, and approval payloads so they can be tested without a running server.
@@ -8,9 +8,9 @@ Add one Streamlit module that renders a chat page and a staff panel. The module 
 ## 2. Files
 | File | New or changed | What it does |
 |---|---|---|
-| `specs/04-streamlit/spec.md` | New | Defines the interface scope and acceptance criteria. |
-| `specs/04-streamlit/plan.md` | New | Records architecture and test plan. |
-| `specs/04-streamlit/tasks.md` | New | Orders tests before implementation. |
+| `specs/05-streamlit/spec.md` | New | Defines the interface scope and acceptance criteria. |
+| `specs/05-streamlit/plan.md` | New | Records architecture and test plan. |
+| `specs/05-streamlit/tasks.md` | New | Orders tests before implementation. |
 | `copilot/streamlit_app.py` | New | Streamlit chat, approval, and staff panel. |
 | `tests/test_streamlit_app.py` | New | Tests pure UI helpers and approval payloads. |
 | `pyproject.toml`, `uv.lock` | Changed | Adds Streamlit. |

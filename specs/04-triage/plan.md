@@ -1,6 +1,6 @@
 # Plan: Ticket Triage Bonus
 
-- Spec: specs/05-triage/spec.md
+- Spec: specs/04-triage/spec.md
 
 ## 1. Approach
 Add a Pydantic `TicketTriage` model with literal allowed values, a plain-Python `apply_priority_rules` function for R20–R23, and `triage_message` that calls the injected model's structured output once. Extend the fake chat model with scripted structured-output responses, add the `triage` CLI command, and add triage category scoring to the eval runner.
@@ -8,9 +8,9 @@ Add a Pydantic `TicketTriage` model with literal allowed values, a plain-Python 
 ## 2. Files
 | File | New or changed | What it does |
 |---|---|---|
-| `specs/05-triage/spec.md` | New | Defines R19–R23 and criteria. |
-| `specs/05-triage/plan.md` | New | Records architecture and tests. |
-| `specs/05-triage/tasks.md` | New | Orders tests before implementation. |
+| `specs/04-triage/spec.md` | New | Defines R19–R23 and criteria. |
+| `specs/04-triage/plan.md` | New | Records architecture and tests. |
+| `specs/04-triage/tasks.md` | New | Orders tests before implementation. |
 | `copilot/triage.py` | New | `TicketTriage`, `apply_priority_rules`, `triage_message`. |
 | `copilot/cli.py` | Changed | Adds `triage "message"` using `config.get_model()`. |
 | `tests/fakes.py` | Changed | Adds scripted structured-output support per S6. |

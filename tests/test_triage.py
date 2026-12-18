@@ -212,3 +212,61 @@ def test_R23a_summary_is_one_line_and_capped_at_120() -> None:
     assert "\n" not in result.summary
     assert len(result.summary) <= 120
     assert result.summary.startswith("first line second line")
+
+
+def test_R19d_invalid_structured_output_falls_back_safely() -> None:
+    message = "QB-1001 milk was damaged, please help"
+    model = FakeChatModel(
+        responses=[],
+        structured_responses=[
+            {
+                "category": "sales",
+                "priority": "medium",
+                "language": "spanish",
+                "summary": "bad output",
+                "needs_human": False,
+            }
+        ],
+    )
+
+    result = triage_message(message, model)
+
+    assert result.category == "other"
+    assert result.language == "mixed"
+    assert result.needs_human is True
+    assert result.order_id == "QB-1001"
+    assert len(model.structured_schemas) == 1
+    assert len(model.structured_inputs) == 1
+
+
+def test_R19e_none_output_falls_back_without_network_or_second_call() -> None:
+    model = FakeChatModel(responses=[], structured_responses=[None])
+
+    result = triage_message("Please help", model)
+
+    assert result.category == "other"
+    assert result.needs_human is True
+    assert result.summary == "Please help"
+    assert len(model.structured_schemas) == 1
+
+
+def test_R19f_cli_triage_missing_configuration_is_friendly(
+    monkeypatch: Any,
+    capsys: Any,
+) -> None:
+    import importlib
+
+    cli = importlib.import_module("copilot.cli")
+
+    def fail() -> Any:
+        raise ValueError("GOOGLE_API_KEY is missing. Add it to your local .env file.")
+
+    monkeypatch.setattr(cli.config, "get_model", fail)
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["triage", "Please help"])
+
+    captured = capsys.readouterr()
+    assert exit_info.value.code == "Configuration error: GOOGLE_API_KEY is missing. Add it to your local .env file."
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out

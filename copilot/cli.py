@@ -240,7 +240,16 @@ def main(
     if arguments[0] == "triage":
         if len(arguments) != 2:
             raise SystemExit('Usage: python -m copilot.cli triage "message"')
-        result = triage_message(arguments[1], config.get_model())
+        try:
+            model = config.get_model()
+        except ValueError as error:
+            raise SystemExit(f"Configuration error: {error}") from error
+        try:
+            result = triage_message(arguments[1], model)
+        except Exception as error:
+            raise SystemExit(
+                "Triage failed. Check the model settings and try again."
+            ) from error
         write_output(json.dumps(result.model_dump(), ensure_ascii=False, indent=2))
         return
     if arguments[0] == "logs":
@@ -254,7 +263,9 @@ def main(
                 raise SystemExit("logs --last requires an integer count") from error
             _print_recent(resolved_log_path, limit, write_output)
             return
-    raise SystemExit("Usage: python -m copilot.cli chat | logs [--last N]")
+    raise SystemExit(
+        'Usage: python -m copilot.cli chat | triage "message" | logs [--last N]'
+    )
 
 
 if __name__ == "__main__":

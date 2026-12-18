@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from copilot.store import normalize_order_id
 
@@ -123,12 +123,41 @@ def apply_priority_rules(triage: TicketTriage, text: str) -> TicketTriage:
     )
 
 
-def triage_message(text: str, model: Any) -> TicketTriage:
-    """Ask the injected model for one triage object, then apply plain-Python rules."""
-    structured_model = model.with_structured_output(TicketTriage)
-    result = structured_model.invoke(text)
+def _safe_fallback(text: str) -> TicketTriage:
+    """Build a fixed-shape, human-review result when structured output is invalid."""
+    summary = " ".join(text.split())[:120]
+    return TicketTriage(
+        category="other",
+        priority="normal",
+        language="mixed",
+        order_id=None,
+        summary=summary,
+        needs_human=True,
+    )
+
+
+def _parse_triage(result: Any) -> TicketTriage:
+    """Convert one structured-output result into a validated TicketTriage."""
+    if isinstance(result, TicketTriage):
+        return result
+    if isinstance(result, str):
+        return TicketTriage.model_validate_json(result)
     if isinstance(result, dict):
-        result = TicketTriage(**result)
-    if not isinstance(result, TicketTriage):
-        result = TicketTriage.model_validate(result)
-    return apply_priority_rules(result, text)
+        return TicketTriage.model_validate(result)
+    return TicketTriage.model_validate(result)
+
+
+def triage_message(text: str, model: Any) -> TicketTriage:
+    """Ask the injected model for one triage object, then apply plain-Python rules.
+
+    Invalid or missing structured output never crashes the caller and never
+    creates a ticket automatically. It becomes a fixed-shape result marked for
+    human review, so staff still see the message.
+    """
+    try:
+        structured_model = model.with_structured_output(TicketTriage)
+        result = structured_model.invoke(text)
+        triage = _parse_triage(result)
+    except (ValidationError, TypeError, ValueError, KeyError):
+        triage = _safe_fallback(text)
+    return apply_priority_rules(triage, text)

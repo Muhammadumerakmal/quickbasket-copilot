@@ -60,3 +60,4 @@ Give staff a separate command that reads one customer message and returns a fixe
 
 ## 8. Change log
 - v1 (2026-12-18): triage bonus scope recorded.
+- v2 (2026-12-18): folder renamed from `specs/05-triage/` to `specs/04-triage/` to match the assignment. Invalid structured model output now falls back to a fixed-shape `other`/`needs_human` result instead of crashing, and the CLI reports configuration or model failures clearly without a traceback.
