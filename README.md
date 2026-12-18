@@ -35,7 +35,7 @@ uv run python -m copilot.auth
 | Variable | Required | Purpose |
 |---|---|---|
 | `GOOGLE_API_KEY` | Yes for live model calls | Gemini API key from Google AI Studio. Never commit it. |
-| `MODEL` | Yes for live model calls | `google_genai:` + exact model name, e.g. `google_genai:gemini-3.5-flash-lite`. |
+| `MODEL` | Yes for live model calls | `google_genai:` + exact model name, e.g. `google_genai:gemini-3.1-flash-lite`. |
 | `STORE_TODAY` | Recommended | Store date, default `2026-12-21`. |
 | `REQUESTS_PER_MINUTE` | Recommended | Client-side rate limit for the free tier. |
 | `STAFF_USERNAME` | Yes for console/API staff actions | Staff login name. Missing values fail closed. |

@@ -10,7 +10,7 @@ uv run pytest -q
 
 Required `.env` values for live use:
 - `GOOGLE_API_KEY`
-- `MODEL` (for example `google_genai:gemini-3.5-flash-lite`)
+- `MODEL` (for example `google_genai:gemini-3.1-flash-lite`)
 - `STORE_TODAY` (default `2026-12-21`)
 - `REQUESTS_PER_MINUTE` (free-tier client limit)
 - `STAFF_USERNAME`
