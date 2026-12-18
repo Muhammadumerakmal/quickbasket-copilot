@@ -9,6 +9,7 @@ dependencies = [
     "langgraph",
     "langchain-google-genai",
     "python-dotenv",
+    "streamlit>=1.68.0",
 ]
 
 [dependency-groups]

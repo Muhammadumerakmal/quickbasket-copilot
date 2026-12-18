@@ -1,0 +1,109 @@
+"""Tests for the pure helpers used by the Streamlit staff app."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+
+from copilot.logs import log_event
+
+
+def _app_module() -> Any:
+    import importlib
+
+    return importlib.import_module("copilot.streamlit_app")
+
+
+def test_UI3a_consume_updates_collects_tools_and_final_reply() -> None:
+    tool_call = {
+        "name": "get_order",
+        "args": {"order_id": "QB-1001"},
+        "id": "call-1",
+        "type": "tool_call",
+    }
+    updates = [
+        {"model": {"messages": [AIMessage(content="", tool_calls=[tool_call])]}},
+        {"tools": {"messages": [ToolMessage(content="{}", tool_call_id="call-1")]}},
+        {"model": {"messages": [AIMessage(content="The order is delivered.")]}},
+    ]
+
+    final_text, interrupt, tools = _app_module().consume_updates(updates)
+
+    assert final_text == "The order is delivered."
+    assert interrupt is None
+    assert tools == ["get_order"]
+
+
+def test_UI3b_consume_updates_returns_interrupt() -> None:
+    marker = object()
+    updates = [{"model": {"messages": [AIMessage(content="")]}}, {"__interrupt__": (marker,)}]
+
+    final_text, interrupt, _ = _app_module().consume_updates(updates)
+
+    assert final_text == ""
+    assert interrupt == (marker,)
+
+
+def test_UI4a_pending_requests_extracts_refund_actions() -> None:
+    refund = {
+        "name": "issue_refund",
+        "args": {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"},
+    }
+    other = {"name": "get_order", "args": {"order_id": "QB-1001"}}
+    interrupts = [
+        SimpleNamespace(value={"action_requests": [refund, other]}),
+        {"value": {"action_requests": [refund]}},
+        SimpleNamespace(value=None),
+    ]
+
+    requests = _app_module().pending_requests(interrupts)
+
+    assert requests == [refund, refund]
+
+
+def test_UI4b_approval_payloads_approve_and_reject_with_reason() -> None:
+    requests = [{"name": "issue_refund", "args": {}}]
+    app = _app_module()
+
+    assert app.approval_decisions(requests, "approve", "customer asked") == {
+        "decisions": [{"type": "approve"}]
+    }
+    assert app.approval_decisions(requests, "reject", "outside policy") == {
+        "decisions": [{"type": "reject", "message": "outside policy"}]
+    }
+    with pytest.raises(ValueError):
+        app.approval_decisions(requests, "approve", "   ")
+
+
+def test_UI5a_recent_records_skips_malformed_lines(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    log_event(path, "message_in", text="First", thread_id="t")
+    with path.open("a", encoding="utf-8") as log_file:
+        log_file.write("not json\n")
+    log_event(path, "message_out", text="Second", thread_id="t")
+
+    records = _app_module().recent_records(path, 2)
+
+    assert [record["event"] for record in records] == ["message_in", "message_out"]
+    assert _app_module().recent_records(tmp_path / "missing.jsonl", 5) == []
+
+
+def test_UI6a_recent_records_do_not_expose_secrets(tmp_path: Path) -> None:
+    path = tmp_path / "secrets.jsonl"
+    log_event(
+        path,
+        "message_in",
+        text="my key is fake-test-secret",
+        credentials={"GOOGLE_API_KEY": "fake-test-secret"},
+        thread_id="t",
+    )
+
+    serialized = json.dumps(_app_module().recent_records(path, 5))
+
+    assert "fake-test-secret" not in serialized
+    assert "[REDACTED]" in serialized
