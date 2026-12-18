@@ -35,7 +35,7 @@ from copilot.staff_service import (
 )
 
 
-LOG_PATH = Path("logs/copilot.jsonl")
+LOG_PATH = Path(os.getenv("QUICKBASKET_LOG", "logs/copilot.jsonl"))
 DEFAULT_DB_PATH = Path("var/quickbasket.db")
 FALLBACK_REPLY = (
     "I’m sorry, I could not complete that response. "

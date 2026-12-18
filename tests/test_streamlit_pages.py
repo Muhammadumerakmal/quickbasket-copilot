@@ -30,6 +30,7 @@ def test_authenticated_staff_console_pages_and_chat(
 
     db_path = tmp_path / "console.sqlite"
     monkeypatch.setenv("QUICKBASKET_DB", str(db_path))
+    monkeypatch.setenv("QUICKBASKET_LOG", str(tmp_path / "copilot.jsonl"))
     monkeypatch.setenv("STAFF_USERNAME", "staff")
     monkeypatch.setenv("STAFF_PASSWORD_HASH", hash_password("test-password"))
     monkeypatch.setattr(
