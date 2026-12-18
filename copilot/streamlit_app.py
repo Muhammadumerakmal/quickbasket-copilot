@@ -402,6 +402,11 @@ def _allow(database: Database, bucket: str, limit: int) -> bool:
         return False
 
 
+def chat_rate_bucket(actor: str) -> str:
+    """Return the per-user chat bucket, independent of the current thread."""
+    return f"chat:{actor}"
+
+
 def _get_agent(
     database: Database,
     checkpointer: SqliteSaver,
@@ -487,8 +492,10 @@ def _handle_chat(
     message: str,
 ) -> None:
     """Validate, persist, and run one customer message."""
-    if not _allow(database, f"chat:{actor}:{thread_id}", CHAT_LIMIT):
-        st.warning("Message limit reached for this chat. Wait a few minutes and retry.")
+    if not _allow(database, chat_rate_bucket(actor), CHAT_LIMIT):
+        st.warning(
+            "Message limit reached for your account. Wait a few minutes and retry."
+        )
         return
 
     log_event(

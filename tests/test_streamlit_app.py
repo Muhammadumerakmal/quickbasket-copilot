@@ -125,6 +125,20 @@ def test_SEC12a_malformed_pending_requests_are_ignored() -> None:
     assert _app_module().pending_requests(malformed) == []
 
 
+def test_SEC6b_chat_rate_limit_is_per_user_not_per_thread(tmp_path: Path) -> None:
+    from copilot.database import Database
+
+    database = Database(tmp_path / "rate.sqlite")
+    database.initialize()
+    app = _app_module()
+    bucket = app.chat_rate_bucket("alice")
+
+    assert bucket == app.chat_rate_bucket("alice")
+    assert bucket != app.chat_rate_bucket("bob")
+    assert database.allow_rate(bucket, limit=1, window_seconds=300) is True
+    assert database.allow_rate(bucket, limit=1, window_seconds=300) is False
+
+
 def test_UI6a_recent_records_do_not_expose_secrets(tmp_path: Path) -> None:
     path = tmp_path / "secrets.jsonl"
     log_event(

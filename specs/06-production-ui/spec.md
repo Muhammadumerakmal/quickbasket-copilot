@@ -105,3 +105,4 @@ The current `Store` keeps tickets and refunds in memory and the agent uses an in
 
 ## 9. Change log
 - v1 (2026-12-18): production upgrade scope and persistence proposal recorded.
+- v2 (2026-12-18): Streamlit chat rate limiting moved from a per-thread bucket to a per-user bucket, so starting a new chat cannot reset or bypass the limit.
