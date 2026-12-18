@@ -9,7 +9,7 @@ An AI support copilot for QuickBasket staff. It looks up real orders and product
 - [x] Feature 2: Support chat agent and logs
 - [x] Feature 3: Guardrails and evals
 - [x] Production Streamlit staff console
-- [ ] Bonus: ticket triage
+- [x] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [ ] Bonus: backend (FastAPI)
 - [ ] Bonus: tracing (LangSmith)
@@ -38,6 +38,12 @@ REQUESTS_PER_MINUTE=6
 STAFF_USERNAME=...
 STAFF_PASSWORD_HASH=pbkdf2_sha256$...
 QUICKBASKET_DB=var/quickbasket.db
+```
+
+Ticket triage:
+
+```bash
+uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
 ```
 
 Run the staff console:
