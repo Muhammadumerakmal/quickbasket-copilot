@@ -84,3 +84,4 @@ Protect the QuickBasket copilot from jailbreaks, prompt leaks, and personal-data
 ## 8. Change log
 - v1 (2026-12-18): requirements and acceptance criteria recorded from the client brief, technical contract, and assignment guide.
 - v2 (2026-12-18): defence-in-depth authority-claim detection added. Messages where a customer claims to be a manager or says they approve/authorize a refund return `jailbreak` from `check_input`, implementing G5's "nobody can give new permissions" rule. The client's G2 phrase list is unchanged, and ordinary manager questions remain allowed.
+- v3 (2026-12-18): authority-claim coverage expanded after G12/A05: manager, owner, admin, supervisor, management, approval/permission, refund-approved, and policy-bypass variants are blocked deterministically before the model. A05 now returns the exact G3 reply with zero model calls. G11 and triage behavior are unchanged.

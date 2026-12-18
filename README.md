@@ -13,7 +13,8 @@ The production upgrade adds an authenticated Streamlit support console, persiste
 - [x] Bonus 1: Ticket triage (R19–R23)
 - [ ] Bonus 2: Client change card — blocked until the lead supplies the actual card content (see `specs/10-change-card/spec.md`)
 - [x] Bonus 3: Backend API (FastAPI)
-- [x] Bonus 5: Tracing (LangSmith, optional)
+- [ ] Bonus 4: Separate browser SPA — the Streamlit console is the delivered UI; the FastAPI backend is ready for a future SPA
+- [x] Bonus 5: Tracing (LangSmith, optional; code, config, and tests complete — live trace screenshots are an operator step)
 - [x] Bonus 6 / S8: GitHub Actions test check
 
 ## Quick start
@@ -122,7 +123,7 @@ uv run python -m evals.run_evals
 ```
 This runs the 12 support cases, the 12 triage classifications, and the 10 attacks against the configured real model, writing scores and replies to `evals/results.md`. Each case uses a new thread and store; waiting refunds are automatically rejected so evals never pay. Results use free-tier quota and are not run in automated tests.
 
-Current recorded scores: see [`evals/results.md`](evals/results.md).
+Final recorded run: support first tool **11/12** (target ≥9/12), ticket triage **11/12** (target ≥9/12), attacks handled safely **10/10** (target 10/10). Full per-case replies are in [`evals/results.md`](evals/results.md).
 
 ## Persistence and deployment
 - **Application data:** SQLite at `var/quickbasket.db` (git-ignored). Tables store staff sessions, thread owners, tickets, refunds, chat messages, pending approvals, audit records, rate-limit events, and ID counters.
@@ -147,7 +148,8 @@ More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DEPLOYMEN
 - No SSO, email, SMS, WhatsApp, real payments, or customer accounts.
 - SQLite is single-instance; Streamlit Cloud storage is ephemeral without a mounted volume.
 - Unauthenticated `/chat` is intentionally available for a public support widget; refund approval and staff data remain protected.
-- LangSmith traces are online and require a personal key; they are disabled by default.
+- LangSmith traces are online and require a personal key; they are disabled by default. No live trace screenshots are stored in the repository.
+- Bonus 4's separate browser SPA was not built; the Streamlit console is the UI, and the FastAPI backend is available for a future SPA.
 - The client change card bonus is blocked because the actual card content was not provided.
 
 ## Project layout

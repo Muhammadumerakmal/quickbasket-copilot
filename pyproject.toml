@@ -1,7 +1,7 @@
 [project]
 name = "quickbasket-copilot"
 version = "0.1.0"
-description = "QuickBasket Support Copilot project setup"
+description = "Guarded QuickBasket support copilot with staff console, API, and evals"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [

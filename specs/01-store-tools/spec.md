@@ -1,7 +1,7 @@
 # Spec: Feature 1 — Store Tools & Privacy
 
 - Feature: 01 Store Tools & Privacy
-- Status: Complete
+- Status: Done
 
 > This spec covers client brief requirements R1–R18 and the exact Feature 1 contracts in TECH-REQUIREMENTS.md. It uses plain Python; no AI is involved.
 

@@ -25,7 +25,8 @@ Add `copilot/api.py` as a thin HTTP layer over the existing `build_agent`, `Pers
 | POST | `/approve` | Staff | Approve/reject and resume the same thread |
 | GET | `/tickets`, `/tickets/{id}` | Staff | Ticket list and detail |
 | PATCH | `/tickets/{id}` | Staff | Validated status update with audit |
-| GET | `/refunds`, `/refunds/{id}` | Staff | Refund list and detail |
+| GET | `/refunds`, `/refunds/{id}` | Staff | Issued refund list and detail |
+| GET | `/refund-decisions` | Staff | Audited approve/reject decisions, including rejections |
 | GET | `/logs/summary` | Staff | Privacy-safe log counters |
 | GET | `/dashboard` | Staff | Persisted stats plus log counters |
 | GET | `/threads/{id}/messages` | Staff | Masked stored chat |

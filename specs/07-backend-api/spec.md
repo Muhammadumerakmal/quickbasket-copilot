@@ -20,7 +20,7 @@ Give a browser frontend or other client a documented HTTP API for chat, staff re
 - API4: Each `thread_id` has its own store and agent context. Convincing thread IDs may not be taken over by another authenticated staff session.
 - API5: `POST /approve` accepts `thread_id`, `decision` (`approve`/`reject`), and a required `reason`, validates them server-side, logs/audits the decision, and resumes the same thread with `Command(resume=...)`.
 - API6: Staff endpoints require an opaque session token from `POST /auth/login`; missing or invalid tokens get HTTP 401. Missing server credentials fail closed with HTTP 503.
-- API7: `GET /tickets`, `GET /tickets/{id}`, `PATCH /tickets/{id}`, `GET /refunds`, `GET /refunds/{id}`, `GET /logs/summary`, `GET /dashboard`, `GET /audit`, and `GET /threads/{id}/messages` return real persisted/logged data only.
+- API7: `GET /tickets`, `GET /tickets/{id}`, `PATCH /tickets/{id}`, `GET /refunds`, `GET /refunds/{id}`, `GET /refund-decisions`, `GET /logs/summary`, `GET /dashboard`, `GET /audit`, and `GET /threads/{id}/messages` return real persisted/logged data only. `/refunds` lists issued transactions; `/refund-decisions` includes audited rejections.
 - API8: Request bodies and query parameters are validated with Pydantic/FastAPI; invalid input gets HTTP 422, missing resources 404, authorization failures 403, conflicts 409, and rate limits 429.
 - API9: Internal exceptions return safe messages with no traceback, API key, prompt, or raw PII.
 - API10: Chat, approval, ticket, and login actions have server-side per-caller rolling rate limits.

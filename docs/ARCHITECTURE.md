@@ -30,7 +30,7 @@ Customer/staff input
 | `copilot/persistent_store.py` | `Store` subclass that persists tickets/refunds, allocates global IDs, and prevents duplicate refunds across sessions. |
 | `copilot/staff_service.py` | Server-side approval validation, audit recording, ticket status updates, dashboard snapshot. |
 | `copilot/streamlit_app.py` | Authenticated support console (chat, dashboard, tickets, refunds, audit). |
-| `copilot/api.py` | FastAPI app factory, schemas, auth dependency, rate limits, routes, safe errors. |
+| `copilot/api.py` | FastAPI app factory, schemas, auth dependency, rate limits, routes (including audited refund decisions), safe errors. |
 | `copilot/tracing.py` | Optional environment-driven LangSmith configuration and safe trace metadata. |
 | `copilot/cli.py` | Terminal chat, triage, and log commands. |
 
