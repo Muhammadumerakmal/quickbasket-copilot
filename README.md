@@ -11,9 +11,9 @@ An AI support copilot for QuickBasket staff. It looks up real orders and product
 - [x] Production Streamlit staff console
 - [x] Bonus: ticket triage
 - [ ] Bonus: client change card
-- [ ] Bonus: backend (FastAPI)
-- [ ] Bonus: tracing (LangSmith)
-- [ ] Bonus: GitHub test check
+- [x] Bonus: backend (FastAPI)
+- [x] Bonus: tracing (LangSmith)
+- [x] Bonus: GitHub test check
 
 ## How to run it
 Install the locked dependencies:
@@ -58,6 +58,13 @@ Terminal chat and logs are still available:
 uv run python -m copilot.cli chat
 uv run python -m copilot.cli logs
 uv run python -m copilot.cli logs --last 20
+```
+
+Ticket triage and the optional FastAPI backend:
+
+```bash
+uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
+uv run uvicorn copilot.api:create_app --factory
 ```
 
 ## Persistence
