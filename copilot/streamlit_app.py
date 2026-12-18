@@ -182,6 +182,23 @@ def _empty_state(icon: str, title: str, message: str) -> None:
     )
 
 
+def _render_chat_header(thread_id: str) -> None:
+    """Render a compact chat heading with the thread badge inline."""
+    st.markdown(
+        "<div class='qb-chat-head'>"
+        "<div>"
+        "<span class='qb-eyebrow'>CONVERSATIONS</span>"
+        "<h1>Support chat</h1>"
+        "</div>"
+        f"<span class='qb-pill'>THREAD {html.escape(thread_id[:8])}</span>"
+        "</div>"
+        "<p class='qb-chat-sub'>Orders, products, delivery, refunds, and tickets. "
+        "Refunds always require staff approval. Replies are checked for PII "
+        "and prompt leaks before display.</p>",
+        unsafe_allow_html=True,
+    )
+
+
 def consume_updates(
     updates: Iterable[dict[str, Any]],
     on_tool: Callable[[str], None] | None = None,
@@ -337,38 +354,52 @@ def _inject_theme() -> None:
             background: var(--qb-green-soft);
             border-color: #c7dfd2;
         }
-        .stButton > button, .stFormSubmitButton > button {
+        .stButton > button, .stFormSubmitButton > button, .stFormSubmitButton button {
             border-radius: 10px;
             font-weight: 600;
             min-height: 2.6rem;
         }
-        .stButton > button[kind="primary"], .stFormSubmitButton > button {
+        .stButton > button[kind="primary"], .stFormSubmitButton > button,
+        .stFormSubmitButton button {
             background: var(--qb-green);
             border-color: var(--qb-green);
             color: #ffffff;
         }
-        [data-testid="stSidebar"] .stButton > button {
+        [data-testid="stSidebar"] .stButton > button,
+        [data-testid="stSidebar"] .stButton button {
             background: rgba(255,255,255,.14) !important;
             border: 1px solid rgba(255,255,255,.28) !important;
             color: #f4fbf7 !important;
         }
-        [data-testid="stSidebar"] .stButton > button:hover {
+        [data-testid="stSidebar"] .stButton > button:hover,
+        [data-testid="stSidebar"] .stButton button:hover {
             background: rgba(255,255,255,.24) !important;
             border-color: rgba(255,255,255,.45) !important;
             color: #ffffff !important;
         }
-        [data-testid="stSidebar"] .stButton > button p,
-        [data-testid="stSidebar"] .stButton > button span {
+        [data-testid="stSidebar"] .stButton button p,
+        [data-testid="stSidebar"] .stButton button span,
+        [data-testid="stSidebar"] .stButton button * {
             color: inherit !important;
         }
-        [data-testid="stSidebar"] .stButton > button[kind="primary"] {
+        [data-testid="stSidebar"] .stButton > button[kind="primary"],
+        [data-testid="stSidebar"] .stButton button[kind="primary"],
+        [data-testid="stSidebar"] .stButton button[data-testid="stBaseButton-primary"] {
             background: #e7f2ec !important;
+            background-color: #e7f2ec !important;
             border-color: #e7f2ec !important;
             color: #0f5132 !important;
         }
-        [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
+        [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover,
+        [data-testid="stSidebar"] .stButton button[kind="primary"]:hover,
+        [data-testid="stSidebar"] .stButton button[data-testid="stBaseButton-primary"]:hover {
             background: #ffffff !important;
+            background-color: #ffffff !important;
             border-color: #ffffff !important;
+            color: #0f5132 !important;
+        }
+        [data-testid="stSidebar"] .stButton button[kind="primary"] *,
+        [data-testid="stSidebar"] .stButton button[data-testid="stBaseButton-primary"] * {
             color: #0f5132 !important;
         }
         [data-testid="stMetric"] {
@@ -412,6 +443,24 @@ def _inject_theme() -> None:
             max-width: 70ch;
             color: var(--qb-muted);
             font-size: .98rem;
+        }
+        .qb-chat-head {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 1rem;
+            margin: .2rem 0 .3rem;
+        }
+        .qb-chat-head h1 {
+            margin: .2rem 0 0;
+            font-size: clamp(1.55rem, 2.5vw, 2.1rem);
+            line-height: 1.15;
+        }
+        .qb-chat-sub {
+            margin: 0 0 .9rem;
+            max-width: 72ch;
+            color: var(--qb-muted);
+            font-size: .92rem;
         }
         .qb-eyebrow {
             color: var(--qb-green);
@@ -517,11 +566,18 @@ def _inject_theme() -> None:
             transition: background .15s ease;
         }
         [data-testid="stSidebar"] .stRadio label:hover { background: rgba(255,255,255,.1); }
+        [data-testid="stSidebar"] .stRadio label:has(input:checked) {
+            background: rgba(255,255,255,.18) !important;
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,.3);
+            font-weight: 700;
+        }
         button:focus-visible, input:focus-visible, textarea:focus-visible {
             outline: 3px solid #7cc7a5 !important;
             outline-offset: 2px;
         }
         #MainMenu, footer { visibility: hidden; }
+        [data-testid="stToolbarActionButton"],
+        [data-testid="stAppDeployButton"] { display: none !important; }
         @media (max-width: 760px) {
             .block-container { padding: 1rem .8rem 2rem; }
             [data-testid="stChatMessage"] { border-radius: 10px; }
@@ -1274,14 +1330,7 @@ def _render_chat(
     thread_id: str,
 ) -> None:
     """Render the customer support chat and approval workflow."""
-    _page_header(
-        "CONVERSATIONS",
-        "Support chat",
-        "Orders, products, delivery, refunds, and tickets. Refunds always require staff approval.",
-    )
-    st.caption(
-        f"Thread {thread_id[:8]} · replies are checked for PII and prompt leaks before display."
-    )
+    _render_chat_header(thread_id)
 
     message_count = _render_thread(thread_id)
     pending = database.get_pending(thread_id)
@@ -1308,6 +1357,7 @@ def _render_chat(
         ):
             if column.button(label, width="stretch", key=f"suggest-{label}"):
                 _handle_chat(database, agent, actor, thread_id, text)
+            column.caption(text)
 
     prompt = st.chat_input("Message the QuickBasket copilot")
     if prompt:
