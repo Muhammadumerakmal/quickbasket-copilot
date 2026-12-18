@@ -9,7 +9,7 @@ An AI support copilot for QuickBasket staff. It looks up real orders and product
 - [x] Feature 2: Support chat agent and logs
 - [x] Feature 3: Guardrails and evals
 - [x] Streamlit staff app
-- [ ] Bonus: ticket triage
+- [x] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [ ] Bonus: backend (FastAPI)
 - [ ] Bonus: tracing (LangSmith)
@@ -33,6 +33,12 @@ Log summary and recent records:
 ```bash
 uv run python -m copilot.cli logs
 uv run python -m copilot.cli logs --last 20
+```
+
+Ticket triage:
+
+```bash
+uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
 ```
 
 Streamlit staff app (chat, refund approval, tickets, refunds, log summary):

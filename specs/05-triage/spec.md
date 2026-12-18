@@ -1,7 +1,7 @@
 # Spec: Ticket Triage Bonus
 
 - Feature: 05 Ticket Triage (bonus)
-- Status: Draft
+- Status: Checked
 
 > This spec covers R19–R23 only. Other bonuses and Features 1–4 remain unchanged.
 

@@ -16,6 +16,7 @@ from copilot import config
 from copilot.agent import build_agent
 from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
+from copilot.triage import triage_message
 
 
 DEFAULT_LOG_PATH = Path("logs/copilot.jsonl")
@@ -235,6 +236,12 @@ def main(
 
     if not arguments or arguments[0] == "chat":
         _run_chat(read_input, write_output, resolved_log_path)
+        return
+    if arguments[0] == "triage":
+        if len(arguments) != 2:
+            raise SystemExit('Usage: python -m copilot.cli triage "message"')
+        result = triage_message(arguments[1], config.get_model())
+        write_output(json.dumps(result.model_dump(), ensure_ascii=False, indent=2))
         return
     if arguments[0] == "logs":
         if len(arguments) == 1:
