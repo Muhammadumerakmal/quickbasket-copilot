@@ -11,6 +11,8 @@ from copilot.tracing import configure_tracing
 
 load_dotenv()
 
+MODEL_REQUEST_TIMEOUT_SECONDS = 30.0
+
 
 def store_today() -> str:
     """Return the configured store date, defaulting to the client brief's date."""
@@ -48,6 +50,7 @@ def get_model() -> ChatGoogleGenerativeAI:
         model=model_name.strip(),
         google_api_key=api_key,
         max_retries=2,
+        request_timeout=MODEL_REQUEST_TIMEOUT_SECONDS,
         rate_limiter=rate_limiter,
     )
 

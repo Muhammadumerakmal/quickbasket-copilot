@@ -66,6 +66,7 @@ def test_S7c_configuration_reads_environment(monkeypatch: Any) -> None:
     assert captured["model"] == "gemini-test-model"
     assert captured["google_api_key"] == "test-key-only"
     assert captured["max_retries"] >= 1
+    assert captured["request_timeout"] == config.MODEL_REQUEST_TIMEOUT_SECONDS
     assert captured["rate_limiter"].requests_per_second == 12 / 60
     assert "temperature" not in captured
     assert config.store_today() == "2026-12-21"
