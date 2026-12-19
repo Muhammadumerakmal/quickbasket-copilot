@@ -26,6 +26,7 @@ The repository root `streamlit_app.py` is also a valid Streamlit Cloud entrypoin
 
 Deployment notes:
 - Set the same environment variables in the hosting provider's secret manager; never commit `.env`.
+- On Streamlit Community Cloud, paste every required value into **Settings → Secrets** (TOML format). The console copies top-level string/number secrets into the environment at startup, so login and model config work without a `.env` file. At minimum set `STAFF_USERNAME`, `STAFF_PASSWORD_HASH`, `GOOGLE_API_KEY`, `MODEL`, `STORE_TODAY`, and `REQUESTS_PER_MINUTE`.
 - Local SQLite at `var/quickbasket.db` must be on a persistent volume for data to survive redeploys. Streamlit Community Cloud filesystems are ephemeral, so records can reset on restart/redeploy.
 - The console fails closed if SQLite or the checkpointer cannot initialize.
 - One Streamlit instance is supported. Multi-instance deployment needs a managed database and explicit approval.

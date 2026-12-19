@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -44,3 +45,35 @@ def test_missing_staff_configuration_fails_closed(monkeypatch: Any, tmp_path: Pa
     assert len(app.exception) == 0
     assert len(app.text_input) == 0
     assert any("not configured" in error.value for error in app.error)
+
+
+def test_streamlit_cloud_secrets_configure_login_and_model(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("QUICKBASKET_DB", str(tmp_path / "app.sqlite"))
+    secret_names = (
+        "STAFF_USERNAME",
+        "STAFF_PASSWORD_HASH",
+        "GOOGLE_API_KEY",
+        "MODEL",
+    )
+    for name in secret_names:
+        monkeypatch.delenv(name, raising=False)
+
+    app = _app(tmp_path)
+    app.secrets["STAFF_USERNAME"] = "staff"
+    app.secrets["STAFF_PASSWORD_HASH"] = hash_password("test-password")
+    app.secrets["GOOGLE_API_KEY"] = "test-key"
+    app.secrets["MODEL"] = "google_genai:gemini-3.1-flash-lite"
+    try:
+        app.run()
+
+        assert len(app.exception) == 0
+        assert [title.value for title in app.title] == ["Staff sign in"]
+        assert len(app.text_input) == 2
+        assert not any("not configured" in error.value for error in app.error)
+        assert os.environ.get("GOOGLE_API_KEY") == "test-key"
+        assert os.environ.get("MODEL") == "google_genai:gemini-3.1-flash-lite"
+    finally:
+        for name in secret_names:
+            os.environ.pop(name, None)

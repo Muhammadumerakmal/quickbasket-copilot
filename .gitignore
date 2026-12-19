@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
 # Local credential notes must never be committed
 imp.txt
 

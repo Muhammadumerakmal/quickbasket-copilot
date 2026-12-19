@@ -590,6 +590,24 @@ def _inject_theme() -> None:
     )
 
 
+def _load_platform_secrets() -> None:
+    """Expose Streamlit Cloud secrets as environment variables for config and auth.
+
+    Streamlit only copies secrets into ``os.environ`` after ``st.secrets`` is
+    first accessed, which would otherwise make the login gate and model config
+    report missing settings on Streamlit Community Cloud.
+    """
+    try:
+        if not st.secrets.load_if_toml_exists():
+            return
+        secrets = dict(st.secrets)
+    except Exception:
+        return
+    for key, value in secrets.items():
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            os.environ.setdefault(str(key), str(value))
+
+
 def _startup() -> tuple[Database, SqliteSaver]:
     """Initialize storage and fail closed if security state is unavailable."""
     st.set_page_config(
@@ -1421,6 +1439,7 @@ def _sidebar(
 
 def main() -> None:
     """Render the authenticated production console."""
+    _load_platform_secrets()
     database, checkpointer = _startup()
 
     if "actor" not in st.session_state:
