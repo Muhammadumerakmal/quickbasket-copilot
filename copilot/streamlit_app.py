@@ -60,6 +60,47 @@ TICKET_CATEGORIES = (
 )
 TICKET_PRIORITIES = ("low", "normal", "high", "urgent")
 _SESSION_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
+_ICONS = {
+    "basket": (
+        "<path d='m5 11 4-7'/><path d='m19 11-4-7'/><path d='M2 11h20'/>"
+        "<path d='M5 11l1.5 9h11L19 11'/><path d='M9 15v3'/><path d='M15 15v3'/>"
+    ),
+    "chat": (
+        "<path d='M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 "
+        "8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 "
+        "8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z'/>"
+    ),
+    "search": "<circle cx='11' cy='11' r='8'/><path d='m21 21-4.3-4.3'/>",
+    "ticket": (
+        "<path d='M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2"
+        "a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z'/>"
+        "<path d='M13 5v2'/><path d='M13 17v2'/><path d='M13 11v2'/>"
+    ),
+    "receipt": (
+        "<path d='M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1"
+        "-2 1-2-1-2 1Z'/><path d='M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8'/>"
+        "<path d='M12 17.5v-11'/>"
+    ),
+    "card": (
+        "<rect width='20' height='14' x='2' y='5' rx='2'/>"
+        "<line x1='2' x2='22' y1='10' y2='10'/>"
+    ),
+    "check": "<path d='M20 6 9 17l-5-5'/>",
+    "shield": (
+        "<path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10'/>"
+        "<path d='m9 12 2 2 4-4'/>"
+    ),
+}
+
+
+def _svg_icon(name: str, *, size: int = 22) -> str:
+    """Return a small inline SVG icon so the console never depends on emoji."""
+    paths = _ICONS.get(name, _ICONS["chat"])
+    return (
+        f"<svg class='qb-icon' width='{size}' height='{size}' viewBox='0 0 24 24' "
+        "fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' "
+        f"stroke-linejoin='round' aria-hidden='true' focusable='false'>{paths}</svg>"
+    )
 
 
 def _db_path() -> Path:
@@ -174,7 +215,7 @@ def _empty_state(icon: str, title: str, message: str) -> None:
     """Render a useful empty state instead of a bare info line."""
     st.markdown(
         "<div class='qb-empty'>"
-        f"<div class='qb-empty-icon'>{html.escape(icon)}</div>"
+        f"<div class='qb-empty-icon'>{_svg_icon(icon, size=24)}</div>"
         f"<h3>{html.escape(title)}</h3>"
         f"<p>{html.escape(message)}</p>"
         "</div>",
@@ -320,74 +361,79 @@ def _inject_theme() -> None:
     st.markdown(
         """
         <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
         :root {
             --qb-green: #0f5132;
+            --qb-green-strong: #0b3d27;
             --qb-green-soft: #e7f2ec;
+            --qb-green-tint: #f2f8f4;
             --qb-ink: #12241c;
             --qb-muted: #4b5f56;
             --qb-border: #d6e2dc;
             --qb-surface: #ffffff;
-            --qb-bg: #f5f8f6;
+            --qb-bg: #f4f7f5;
             --qb-danger: #b42318;
+            --qb-warning: #b45309;
+            --qb-shadow: 0 1px 2px rgba(18, 36, 28, .05), 0 10px 28px -22px rgba(18, 36, 28, .35);
+        }
+
+        html, body, .stApp, button, input, textarea, select, [class*="css"] {
+            font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
         }
         .stApp { background: var(--qb-bg); color: var(--qb-ink); }
-        html, body, [class*="css"] {
-            font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-        }
-        .block-container { max-width: 1240px; padding-top: 2rem; padding-bottom: 3rem; }
-        h1, h2, h3 { color: var(--qb-ink); letter-spacing: -0.02em; }
-        h1 { font-size: clamp(1.7rem, 3vw, 2.4rem); }
+        .block-container { max-width: 1240px; padding-top: 2rem; padding-bottom: 3.5rem; }
+        h1, h2, h3 { color: var(--qb-ink); letter-spacing: -0.02em; font-weight: 800; }
+        h1 { font-size: clamp(1.7rem, 3vw, 2.35rem); }
+        .stMarkdown p { line-height: 1.6; }
+        .qb-icon { display: block; flex: none; }
+
+        /* Sidebar */
         [data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #0f5132 0%, #0b3d27 100%);
+            background: linear-gradient(180deg, #0f5132 0%, #0a3a25 100%);
+            border-right: 1px solid rgba(255, 255, 255, .06);
         }
         [data-testid="stSidebar"] * { color: #f4fbf7; }
-        [data-testid="stSidebar"] .stRadio label { color: #f4fbf7 !important; }
-        [data-testid="stSidebar"] hr { border-color: rgba(255,255,255,.18); }
-        [data-testid="stChatMessage"] {
-            background: var(--qb-surface);
-            border: 1px solid var(--qb-border);
-            border-radius: 14px;
-            padding: .65rem .9rem;
-            box-shadow: 0 1px 2px rgba(18,36,28,.05);
-        }
-        [data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
-            background: var(--qb-green-soft);
-            border-color: #c7dfd2;
-        }
-        .stButton > button, .stFormSubmitButton > button, .stFormSubmitButton button {
+        [data-testid="stSidebar"] hr { border-color: rgba(255, 255, 255, .16); }
+        [data-testid="stSidebar"] .stRadio > div { gap: .25rem; }
+        [data-testid="stSidebar"] .stRadio label {
             border-radius: 10px;
-            font-weight: 600;
-            min-height: 2.6rem;
+            padding: .42rem .6rem;
+            transition: background .18s ease, color .18s ease;
         }
-        .stButton > button[kind="primary"], .stFormSubmitButton > button,
-        .stFormSubmitButton button {
-            background: var(--qb-green);
-            border-color: var(--qb-green);
-            color: #ffffff;
+        [data-testid="stSidebar"] .stRadio label:hover { background: rgba(255, 255, 255, .10); }
+        [data-testid="stSidebar"] .stRadio label:has(input:checked) {
+            background: var(--qb-green-soft) !important;
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
+            font-weight: 700;
         }
+        [data-testid="stSidebar"] .stRadio label:has(input:checked) *,
+        [data-testid="stSidebar"] .stRadio label:has(input:checked) p { color: var(--qb-green) !important; }
+        [data-testid="stSidebarCollapseButton"] button,
+        [data-testid="stSidebarCollapsedControl"] button { color: #f4fbf7 !important; }
+
+        /* Sidebar buttons */
         [data-testid="stSidebar"] .stButton > button,
         [data-testid="stSidebar"] .stButton button {
-            background: rgba(255,255,255,.14) !important;
-            border: 1px solid rgba(255,255,255,.28) !important;
+            background: rgba(255, 255, 255, .12) !important;
+            border: 1px solid rgba(255, 255, 255, .28) !important;
             color: #f4fbf7 !important;
         }
         [data-testid="stSidebar"] .stButton > button:hover,
         [data-testid="stSidebar"] .stButton button:hover {
-            background: rgba(255,255,255,.24) !important;
-            border-color: rgba(255,255,255,.45) !important;
+            background: rgba(255, 255, 255, .22) !important;
+            border-color: rgba(255, 255, 255, .45) !important;
             color: #ffffff !important;
         }
         [data-testid="stSidebar"] .stButton button p,
         [data-testid="stSidebar"] .stButton button span,
-        [data-testid="stSidebar"] .stButton button * {
-            color: inherit !important;
-        }
+        [data-testid="stSidebar"] .stButton button * { color: inherit !important; }
         [data-testid="stSidebar"] .stButton > button[kind="primary"],
         [data-testid="stSidebar"] .stButton button[kind="primary"],
         [data-testid="stSidebar"] .stButton button[data-testid="stBaseButton-primary"] {
-            background: #e7f2ec !important;
-            background-color: #e7f2ec !important;
-            border-color: #e7f2ec !important;
+            background: var(--qb-green-soft) !important;
+            background-color: var(--qb-green-soft) !important;
+            border-color: var(--qb-green-soft) !important;
             color: #0f5132 !important;
         }
         [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover,
@@ -400,31 +446,142 @@ def _inject_theme() -> None:
         }
         [data-testid="stSidebar"] .stButton button[kind="primary"] *,
         [data-testid="stSidebar"] .stButton button[data-testid="stBaseButton-primary"] * {
-            color: #0f5132 !important;
+            color: var(--qb-green) !important;
         }
+
+        /* Main buttons */
+        .stButton > button, .stFormSubmitButton > button, .stFormSubmitButton button {
+            border-radius: 10px;
+            font-weight: 600;
+            min-height: 2.65rem;
+            border: 1px solid var(--qb-border);
+            transition: background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .08s ease;
+        }
+        .stButton > button:active, .stFormSubmitButton > button:active,
+        .stFormSubmitButton button:active { transform: translateY(1px) scale(.99); }
+        .stButton > button[kind="primary"], .stFormSubmitButton > button,
+        .stFormSubmitButton button {
+            background: var(--qb-green);
+            border-color: var(--qb-green);
+            color: #ffffff;
+        }
+        .stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover,
+        .stFormSubmitButton button:hover {
+            background: var(--qb-green-strong);
+            border-color: var(--qb-green-strong);
+        }
+        .stButton > button[kind="secondary"]:hover {
+            border-color: var(--qb-green);
+            color: var(--qb-green);
+            background: var(--qb-green-tint);
+        }
+
+        /* Cards: bordered containers and approval/auth cards */
+        [data-testid="stVerticalBlockBorderWrapper"] {
+            background: var(--qb-surface);
+            border: 1px solid var(--qb-border);
+            border-radius: 16px;
+            box-shadow: var(--qb-shadow);
+        }
+        .st-key-approval-card { border-left: 4px solid #d97706; }
+        [data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-approval-card) {
+            border-left: 4px solid #d97706;
+        }
+        .st-key-auth-card { padding: .25rem .1rem; }
+
+        /* Inputs and selects */
+        div[data-baseweb="input"], div[data-baseweb="base-input"],
+        div[data-baseweb="select"] > div {
+            border-radius: 10px !important;
+            border-color: var(--qb-border) !important;
+            background: #ffffff !important;
+            transition: border-color .18s ease, box-shadow .18s ease;
+        }
+        div[data-baseweb="input"]:focus-within, div[data-baseweb="base-input"]:focus-within,
+        div[data-baseweb="select"] > div:focus-within {
+            border-color: var(--qb-green) !important;
+            box-shadow: 0 0 0 3px rgba(15, 81, 50, .14) !important;
+        }
+
+        /* Chat */
+        [data-testid="stChatMessage"] {
+            background: var(--qb-surface);
+            border: 1px solid var(--qb-border);
+            border-radius: 16px;
+            padding: .8rem 1rem;
+            box-shadow: var(--qb-shadow);
+        }
+        [data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
+            background: var(--qb-green-soft);
+            border-color: #c7dfd2;
+        }
+        [data-testid="stChatMessage"] [data-testid="chatAvatarIcon-assistant"] {
+            background: var(--qb-green);
+            color: #ffffff;
+        }
+        [data-testid="stChatInput"] > div {
+            border-radius: 14px;
+            border: 1px solid var(--qb-border);
+            background: #ffffff;
+            box-shadow: var(--qb-shadow);
+        }
+        [data-testid="stChatInput"] > div:focus-within {
+            border-color: var(--qb-green);
+            box-shadow: 0 0 0 3px rgba(15, 81, 50, .12);
+        }
+        [data-testid="stBottom"] > div { background: var(--qb-bg); }
+
+        /* Metrics and alerts */
         [data-testid="stMetric"] {
             background: var(--qb-surface);
             border: 1px solid var(--qb-border);
             border-radius: 14px;
-            padding: .9rem 1rem;
+            padding: .95rem 1.05rem;
+            box-shadow: var(--qb-shadow);
         }
-        [data-testid="stMetricValue"] { color: var(--qb-green); }
-        .qb-card {
-            background: var(--qb-surface);
+        [data-testid="stMetricLabel"] p {
+            color: var(--qb-muted);
+            font-size: .72rem;
+            font-weight: 700;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+        }
+        [data-testid="stMetricValue"] {
+            color: var(--qb-green);
+            font-weight: 800;
+            letter-spacing: -0.02em;
+        }
+        [data-testid="stAlert"] {
+            border-radius: 12px;
             border: 1px solid var(--qb-border);
-            border-radius: 16px;
-            padding: 1.1rem 1.25rem;
-            margin-bottom: 1rem;
+            padding: .75rem .95rem;
         }
+        [data-testid="stAlert"] p { font-size: .9rem; }
+        [data-testid="stCaptionContainer"] p { color: var(--qb-muted); }
+
+        /* Tables and status */
+        [data-testid="stDataFrame"] {
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1px solid var(--qb-border);
+            background: #ffffff;
+        }
+        [data-testid="stExpander"] {
+            border-radius: 12px;
+            border-color: var(--qb-border);
+            background: var(--qb-surface);
+        }
+
+        /* Custom building blocks */
         .qb-pill {
             display: inline-block;
-            padding: .18rem .55rem;
+            padding: .2rem .6rem;
             border-radius: 999px;
             background: var(--qb-green-soft);
             color: var(--qb-green);
-            font-size: .78rem;
+            font-size: .74rem;
             font-weight: 700;
-            letter-spacing: .02em;
+            letter-spacing: .04em;
         }
         .qb-muted { color: var(--qb-muted); }
         .qb-danger { color: var(--qb-danger); }
@@ -442,7 +599,7 @@ def _inject_theme() -> None:
             margin: 0;
             max-width: 70ch;
             color: var(--qb-muted);
-            font-size: .98rem;
+            font-size: .95rem;
         }
         .qb-chat-head {
             display: flex;
@@ -460,11 +617,11 @@ def _inject_theme() -> None:
             margin: 0 0 .9rem;
             max-width: 72ch;
             color: var(--qb-muted);
-            font-size: .92rem;
+            font-size: .9rem;
         }
         .qb-eyebrow {
             color: var(--qb-green);
-            font-size: .72rem;
+            font-size: .7rem;
             font-weight: 800;
             letter-spacing: .14em;
             text-transform: uppercase;
@@ -473,9 +630,9 @@ def _inject_theme() -> None:
             text-align: center;
             padding: 2.4rem 1.2rem;
             margin: 1rem 0;
-            border: 1px dashed var(--qb-border);
+            border: 1px dashed #c3d5cc;
             border-radius: 16px;
-            background: rgba(255,255,255,.62);
+            background: rgba(255, 255, 255, .6);
         }
         .qb-empty-icon {
             width: 3rem;
@@ -485,14 +642,14 @@ def _inject_theme() -> None:
             place-items: center;
             border-radius: 999px;
             background: var(--qb-green-soft);
-            font-size: 1.35rem;
+            color: var(--qb-green);
         }
-        .qb-empty h3 { margin: 0 0 .35rem; font-size: 1.05rem; }
-        .qb-empty p { margin: 0 auto; max-width: 46ch; color: var(--qb-muted); font-size: .92rem; }
+        .qb-empty h3 { margin: 0 0 .35rem; font-size: 1.02rem; }
+        .qb-empty p { margin: 0 auto; max-width: 46ch; color: var(--qb-muted); font-size: .9rem; }
         .qb-brand {
             display: flex;
             align-items: center;
-            gap: .7rem;
+            gap: .75rem;
             padding: .2rem 0 .9rem;
         }
         .qb-brand-mark {
@@ -501,88 +658,104 @@ def _inject_theme() -> None:
             display: grid;
             place-items: center;
             border-radius: 13px;
-            background: rgba(255,255,255,.14);
-            border: 1px solid rgba(255,255,255,.22);
-            font-size: 1.25rem;
+            background: rgba(255, 255, 255, .14);
+            border: 1px solid rgba(255, 255, 255, .22);
+            color: #f2faf5;
         }
-        .qb-brand-name { font-size: 1.08rem; font-weight: 800; line-height: 1.1; }
-        .qb-brand-sub { font-size: .74rem; opacity: .72; letter-spacing: .04em; }
+        .qb-brand-name { font-size: 1.05rem; font-weight: 800; line-height: 1.15; }
+        .qb-brand-sub { font-size: .68rem; opacity: .74; letter-spacing: .08em; text-transform: uppercase; }
         .qb-user {
-            background: rgba(255,255,255,.1);
-            border: 1px solid rgba(255,255,255,.15);
+            display: flex;
+            align-items: center;
+            gap: .65rem;
+            background: rgba(255, 255, 255, .1);
+            border: 1px solid rgba(255, 255, 255, .16);
             border-radius: 12px;
-            padding: .65rem .75rem;
+            padding: .6rem .7rem;
             margin: .35rem 0 .9rem;
             font-size: .85rem;
         }
-        .qb-user strong { display: block; font-size: .9rem; }
-        .qb-user span { opacity: .72; font-size: .76rem; }
+        .qb-user-avatar {
+            width: 2.1rem;
+            height: 2.1rem;
+            display: grid;
+            place-items: center;
+            border-radius: 999px;
+            background: var(--qb-green-soft);
+            color: var(--qb-green);
+            font-weight: 800;
+            font-size: .82rem;
+            text-transform: uppercase;
+        }
+        .qb-user strong { display: block; font-size: .88rem; line-height: 1.2; }
+        .qb-user span { opacity: .74; font-size: .72rem; }
         .qb-auth-hero {
-            padding: 2.4rem 2rem;
+            padding: 2.5rem 2.1rem;
             border-radius: 22px;
             background:
-                radial-gradient(circle at 15% 15%, rgba(120, 200, 160, .25), transparent 45%),
+                radial-gradient(circle at 15% 15%, rgba(120, 200, 160, .28), transparent 45%),
                 linear-gradient(145deg, #0f5132 0%, #0a3723 100%);
             color: #f4fbf7;
-            min-height: 28rem;
+            min-height: 29rem;
+            box-shadow: 0 18px 40px -28px rgba(10, 55, 35, .8);
         }
-        .qb-auth-hero h1 { color: #fff; margin: .55rem 0 .6rem; font-size: clamp(1.8rem, 3vw, 2.6rem); }
-        .qb-auth-hero p { color: rgba(244,251,247,.78); max-width: 38ch; }
-        .qb-auth-list { margin: 1.4rem 0 0; padding: 0; list-style: none; }
-        .qb-auth-list li { margin: .55rem 0; font-size: .9rem; color: rgba(244,251,247,.9); }
-        .qb-auth-card { padding: .4rem 0 0; }
-        .qb-auth-card h2 { margin: .3rem 0 .25rem; }
+        .qb-auth-hero h1 { color: #ffffff; margin: .6rem 0 .6rem; font-size: clamp(1.8rem, 3vw, 2.55rem); line-height: 1.12; }
+        .qb-auth-hero p { color: rgba(244, 251, 247, .8); max-width: 38ch; font-size: .95rem; }
+        .qb-auth-list { margin: 1.5rem 0 0; padding: 0; list-style: none; }
+        .qb-auth-list li {
+            display: flex;
+            align-items: center;
+            gap: .55rem;
+            margin: .6rem 0;
+            font-size: .88rem;
+            color: rgba(244, 251, 247, .92);
+        }
+        .qb-auth-list li svg { color: #9fe0bf; }
         .qb-section-title {
-            margin: 1.6rem 0 .7rem;
-            font-size: 1.02rem;
+            margin: 1.7rem 0 .75rem;
+            font-size: 1rem;
             font-weight: 800;
             color: var(--qb-ink);
         }
-        .qb-section-title span { color: var(--qb-muted); font-weight: 500; font-size: .82rem; }
-        .qb-filter-bar {
-            background: var(--qb-surface);
-            border: 1px solid var(--qb-border);
-            border-radius: 16px;
-            padding: 1rem 1rem .35rem;
-            margin-bottom: 1rem;
-        }
-        .qb-chat-meta { color: var(--qb-muted); font-size: .74rem; margin-bottom: .25rem; }
+        .qb-section-title span { color: var(--qb-muted); font-weight: 500; font-size: .8rem; }
+        .qb-chat-meta { color: var(--qb-muted); font-size: .72rem; margin-bottom: .25rem; letter-spacing: .01em; }
         .qb-status-note {
             display: inline-flex;
             align-items: center;
             gap: .4rem;
-            padding: .3rem .65rem;
+            padding: .28rem .65rem;
             border-radius: 999px;
-            background: var(--qb-green-soft);
-            color: var(--qb-green);
-            font-size: .78rem;
+            background: var(--qb-warning);
+            color: #ffffff;
+            font-size: .72rem;
             font-weight: 700;
+            letter-spacing: .06em;
         }
-        [data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; }
-        [data-testid="stSidebar"] .stRadio > div { gap: .25rem; }
-        [data-testid="stSidebar"] .stRadio label {
-            border-radius: 10px;
-            padding: .38rem .55rem;
-            transition: background .15s ease;
-        }
-        [data-testid="stSidebar"] .stRadio label:hover { background: rgba(255,255,255,.1); }
-        [data-testid="stSidebar"] .stRadio label:has(input:checked) {
-            background: rgba(255,255,255,.18) !important;
-            box-shadow: inset 0 0 0 1px rgba(255,255,255,.3);
-            font-weight: 700;
-        }
-        button:focus-visible, input:focus-visible, textarea:focus-visible {
+
+        /* Accessibility */
+        button:focus-visible, input:focus-visible, textarea:focus-visible,
+        [role="radio"]:focus-visible, a:focus-visible, [data-baseweb="select"]:focus-visible {
             outline: 3px solid #7cc7a5 !important;
             outline-offset: 2px;
         }
         #MainMenu, footer { visibility: hidden; }
         [data-testid="stToolbarActionButton"],
         [data-testid="stAppDeployButton"] { display: none !important; }
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-thumb { background: #c6d6ce; border-radius: 999px; border: 2px solid var(--qb-bg); }
+
         @media (max-width: 760px) {
             .block-container { padding: 1rem .8rem 2rem; }
-            [data-testid="stChatMessage"] { border-radius: 10px; }
+            [data-testid="stChatMessage"] { border-radius: 12px; }
             .qb-auth-hero { min-height: auto; padding: 1.5rem 1.25rem; }
             .qb-page-head { margin-bottom: 1rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                transition: none !important;
+                animation: none !important;
+                scroll-behavior: auto !important;
+            }
         }
         </style>
         """,
@@ -644,69 +817,67 @@ def _set_query_token(token: str) -> None:
 def _login(database: Database) -> None:
     """Render the staff login gate and stop unauthenticated requests."""
     hero, form_column = st.columns([1.05, 1], gap="large")
+    check = _svg_icon("check", size=16)
     with hero:
         st.markdown(
-            """
-            <div class="qb-auth-hero">
-              <span class="qb-pill">QUICKBASKET SUPPORT</span>
-              <h1>Support that stays<br/>accountable.</h1>
-              <p>A guarded AI console for orders, products, refunds, and tickets —
-                 with human approval before money moves.</p>
-              <ul class="qb-auth-list">
-                <li>✓ Five store tools with real order data</li>
-                <li>✓ Refunds paused for staff approval</li>
-                <li>✓ PII masking, leak protection, and audit trails</li>
-              </ul>
-            </div>
-            """,
+            "<div class='qb-auth-hero'>"
+            "<span class='qb-pill'>QUICKBASKET SUPPORT</span>"
+            "<h1>Support that stays<br/>accountable.</h1>"
+            "<p>A guarded AI console for orders, products, refunds, and tickets — "
+            "with human approval before money moves.</p>"
+            "<ul class='qb-auth-list'>"
+            f"<li>{check} Five store tools with real order data</li>"
+            f"<li>{check} Refunds paused for staff approval</li>"
+            f"<li>{check} PII masking, leak protection, and audit trails</li>"
+            "</ul>"
+            "</div>",
             unsafe_allow_html=True,
         )
 
     with form_column:
-        st.markdown("<div class='qb-auth-card'>", unsafe_allow_html=True)
-        st.markdown("<span class='qb-eyebrow'>STAFF ACCESS</span>", unsafe_allow_html=True)
-        st.title("Staff sign in")
-        st.caption("Authorized staff only. Customer data and refund actions are audited.")
+        with st.container(border=True, key="auth-card"):
+            st.markdown("<span class='qb-eyebrow'>STAFF ACCESS</span>", unsafe_allow_html=True)
+            st.title("Staff sign in")
+            st.caption("Authorized staff only. Customer data and refund actions are audited.")
 
-        if not credentials_configured():
-            st.error(
-                "Staff login is not configured. Set STAFF_USERNAME and "
-                "STAFF_PASSWORD_HASH in the environment before using this console."
-            )
-            st.stop()
-
-        with st.form("staff_login"):
-            username = st.text_input("Username", autocomplete="username")
-            password = st.text_input(
-                "Password",
-                type="password",
-                autocomplete="current-password",
-            )
-            submitted = st.form_submit_button("Sign in securely", width="stretch")
-
-        if submitted:
-            bucket = f"login:{username.strip().lower()}"
-            try:
-                allowed = database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS)
-            except Exception:
-                allowed = False
-            if not allowed:
-                st.error("Too many sign-in attempts. Wait a few minutes and try again.")
-            elif authenticate(username, password):
-                st.session_state.actor = username.strip()
-                record_staff_event(
-                    database=database,
-                    actor=st.session_state.actor,
-                    action="login",
-                    target="session",
-                    log_path=LOG_PATH,
+            if not credentials_configured():
+                st.error(
+                    "Staff login is not configured. Set STAFF_USERNAME and "
+                    "STAFF_PASSWORD_HASH in the environment before using this console."
                 )
-                st.rerun()
-            else:
-                st.error("Invalid username or password.")
+                st.stop()
 
-        st.caption("Need access? Ask the QuickBasket operations lead to configure staff credentials.")
-        st.markdown("</div>", unsafe_allow_html=True)
+            with st.form("staff_login"):
+                username = st.text_input("Username", autocomplete="username")
+                password = st.text_input(
+                    "Password",
+                    type="password",
+                    autocomplete="current-password",
+                )
+                submitted = st.form_submit_button("Sign in securely", width="stretch")
+
+            if submitted:
+                bucket = f"login:{username.strip().lower()}"
+                try:
+                    allowed = database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS)
+                except Exception:
+                    allowed = False
+                if not allowed:
+                    st.error("Too many sign-in attempts. Wait a few minutes and try again.")
+                elif authenticate(username, password):
+                    st.session_state.actor = username.strip()
+                    record_staff_event(
+                        database=database,
+                        actor=st.session_state.actor,
+                        action="login",
+                        target="session",
+                        log_path=LOG_PATH,
+                    )
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+
+            st.caption("Need access? Ask the QuickBasket operations lead to configure staff credentials.")
 
     st.stop()
 
@@ -896,116 +1067,115 @@ def _render_approval(
 ) -> None:
     """Render and validate a staff refund decision."""
     requests = pending.get("requests", [])
-    st.markdown("<div class='qb-card'>", unsafe_allow_html=True)
-    st.markdown(
-        "<span class='qb-status-note'>ACTION REQUIRED</span>",
-        unsafe_allow_html=True,
-    )
-    st.subheader("Refund approval required")
-    st.caption(
-        "A staff decision is required before any money moves. "
-        "The store revalidates every refund rule when approval is recorded."
-    )
-    if requests:
-        store = st.session_state.get(f"store:{actor}:{thread_id}")
-        for action in requests:
-            arguments = action.get("args", {})
-            amount_line = ""
-            if store is not None:
-                try:
-                    eligibility = store.check_refund(
-                        str(arguments.get("order_id") or ""),
-                        str(arguments.get("sku") or ""),
-                        str(arguments.get("reason") or ""),
-                    )
-                except Exception:
-                    eligibility = None
-                if isinstance(eligibility, dict) and eligibility.get("eligible"):
-                    amount_line = (
-                        f"**Amount:** {format_currency(eligibility.get('amount', 0))}  \n"
-                    )
-            st.write(
-                f"**Order:** {display_text(arguments.get('order_id'))}  \n"
-                f"**SKU:** {display_text(arguments.get('sku'))}  \n"
-                f"**Reason:** {display_text(arguments.get('reason'))}  \n"
-                f"{amount_line}"
-            )
-    else:
-        st.warning("The pending approval is malformed and cannot be authorized.")
-        if st.button("Dismiss invalid approval", type="secondary"):
-            database.clear_pending(thread_id)
-            record_staff_event(
-                database=database,
-                actor=actor,
-                action="invalid_approval_dismissed",
-                target=thread_id,
-                log_path=LOG_PATH,
-            )
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-        return
-
-    with st.form("refund_decision"):
-        decision = st.radio(
-            "Decision",
-            ["approve", "reject"],
-            horizontal=True,
-            captions=["Pay the refund", "Refuse the refund"],
+    with st.container(border=True, key="approval-card"):
+        st.markdown(
+            "<span class='qb-status-note'>"
+            f"{_svg_icon('shield', size=14)} ACTION REQUIRED</span>",
+            unsafe_allow_html=True,
         )
-        reason = st.text_input("Reason (required)", max_chars=200)
-        submitted = st.form_submit_button("Record decision", width="stretch")
-
-    if submitted:
-        if not _allow(database, f"approval:{actor}", APPROVAL_LIMIT):
-            st.error("Approval limit reached. Wait a few minutes and retry.")
-        else:
-            try:
-                record_refund_decision(
-                    database=database,
-                    actor=actor,
-                    session_id=thread_id,
-                    requests=requests,
-                    decision=decision,
-                    reason=reason,
-                    log_path=LOG_PATH,
-                    session_owner=database.thread_owner(thread_id)
-                    or database.session_owner(token),
+        st.subheader("Refund approval required")
+        st.caption(
+            "A staff decision is required before any money moves. "
+            "The store revalidates every refund rule when approval is recorded."
+        )
+        if requests:
+            store = st.session_state.get(f"store:{actor}:{thread_id}")
+            for action in requests:
+                arguments = action.get("args", {})
+                amount_line = ""
+                if store is not None:
+                    try:
+                        eligibility = store.check_refund(
+                            str(arguments.get("order_id") or ""),
+                            str(arguments.get("sku") or ""),
+                            str(arguments.get("reason") or ""),
+                        )
+                    except Exception:
+                        eligibility = None
+                    if isinstance(eligibility, dict) and eligibility.get("eligible"):
+                        amount_line = (
+                            f"**Amount:** {format_currency(eligibility.get('amount', 0))}  \n"
+                        )
+                st.write(
+                    f"**Order:** {display_text(arguments.get('order_id'))}  \n"
+                    f"**SKU:** {display_text(arguments.get('sku'))}  \n"
+                    f"**Reason:** {display_text(arguments.get('reason'))}  \n"
+                    f"{amount_line}"
                 )
-            except ActionError as error:
+        else:
+            st.warning("The pending approval is malformed and cannot be authorized.")
+            if st.button("Dismiss invalid approval", type="secondary"):
+                database.clear_pending(thread_id)
                 record_staff_event(
                     database=database,
                     actor=actor,
-                    action="refund_decision_failed",
+                    action="invalid_approval_dismissed",
                     target=thread_id,
                     log_path=LOG_PATH,
-                    details={"error": str(error)},
                 )
-                st.error(str(error))
+                st.rerun()
+            return
+
+        with st.form("refund_decision"):
+            decision = st.radio(
+                "Decision",
+                ["approve", "reject"],
+                horizontal=True,
+                captions=["Pay the refund", "Refuse the refund"],
+            )
+            reason = st.text_input("Reason (required)", max_chars=200)
+            submitted = st.form_submit_button("Record decision", width="stretch")
+
+        if submitted:
+            if not _allow(database, f"approval:{actor}", APPROVAL_LIMIT):
+                st.error("Approval limit reached. Wait a few minutes and retry.")
             else:
-                final_text, interrupt, failed, error_reply = _stream_turn(
-                    agent,
-                    Command(resume=approval_decisions(requests, decision, reason)),
-                    thread_id,
-                    "Applying decision",
-                )
-                if failed:
+                try:
+                    record_refund_decision(
+                        database=database,
+                        actor=actor,
+                        session_id=thread_id,
+                        requests=requests,
+                        decision=decision,
+                        reason=reason,
+                        log_path=LOG_PATH,
+                        session_owner=database.thread_owner(thread_id)
+                        or database.session_owner(token),
+                    )
+                except ActionError as error:
                     record_staff_event(
                         database=database,
                         actor=actor,
-                        action="refund_resume_failed",
+                        action="refund_decision_failed",
                         target=thread_id,
                         log_path=LOG_PATH,
+                        details={"error": str(error)},
                     )
-                    if error_reply:
-                        _save_assistant(thread_id, error_reply)
-                elif interrupt:
-                    new_requests = pending_requests(interrupt)
-                    database.set_pending(thread_id, thread_id, new_requests)
+                    st.error(str(error))
                 else:
-                    database.clear_pending(thread_id)
-                    _save_assistant(thread_id, final_text)
-                st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+                    final_text, interrupt, failed, error_reply = _stream_turn(
+                        agent,
+                        Command(resume=approval_decisions(requests, decision, reason)),
+                        thread_id,
+                        "Applying decision",
+                    )
+                    if failed:
+                        record_staff_event(
+                            database=database,
+                            actor=actor,
+                            action="refund_resume_failed",
+                            target=thread_id,
+                            log_path=LOG_PATH,
+                        )
+                        if error_reply:
+                            _save_assistant(thread_id, error_reply)
+                    elif interrupt:
+                        new_requests = pending_requests(interrupt)
+                        database.set_pending(thread_id, thread_id, new_requests)
+                    else:
+                        database.clear_pending(thread_id)
+                        _save_assistant(thread_id, final_text)
+                    st.rerun()
 
 
 def _render_dashboard(database: Database) -> None:
@@ -1074,7 +1244,7 @@ def _render_dashboard(database: Database) -> None:
         )
     else:
         _empty_state(
-            "🧾",
+            "receipt",
             "No staff actions yet",
             "Approvals, ticket updates, logins, and logouts will appear here.",
         )
@@ -1119,7 +1289,7 @@ def _render_tickets(database: Database, actor: str) -> None:
     )
     if not rows:
         _empty_state(
-            "🔎",
+            "search",
             "No tickets match these filters",
             "Try a broader search or clear the category, priority, and status filters.",
         )
@@ -1231,7 +1401,7 @@ def _render_refunds(database: Database) -> None:
     )
     if not rows:
         _empty_state(
-            "💳",
+            "card",
             "No refunds match these filters",
             "Approved transactions appear here; rejected decisions remain visible in the Audit trail.",
         )
@@ -1277,7 +1447,7 @@ def _render_audit(database: Database) -> None:
     all_rows = database.list_audit(200)
     if not all_rows:
         _empty_state(
-            "🧾",
+            "receipt",
             "No audit records yet",
             "Approvals, ticket updates, logins, and logouts will be recorded here.",
         )
@@ -1311,7 +1481,7 @@ def _render_audit(database: Database) -> None:
 
     if not rows:
         _empty_state(
-            "🔎",
+            "search",
             "No audit records match these filters",
             "Try a broader search or select a different action.",
         )
@@ -1358,7 +1528,7 @@ def _render_chat(
 
     if message_count == 0:
         _empty_state(
-            "💬",
+            "chat",
             "Start a conversation",
             "Ask about an order, product availability, delivery, refunds, or an unresolved issue.",
         )
@@ -1390,23 +1560,25 @@ def _sidebar(
 ) -> str:
     """Render navigation and session controls."""
     st.sidebar.markdown(
-        """
-        <div class="qb-brand">
-          <div class="qb-brand-mark">🛒</div>
-          <div>
-            <div class="qb-brand-name">QuickBasket</div>
-            <div class="qb-brand-sub">SUPPORT OPERATIONS</div>
-          </div>
-        </div>
-        """,
+        "<div class='qb-brand'>"
+        f"<div class='qb-brand-mark'>{_svg_icon('basket', size=22)}</div>"
+        "<div>"
+        "<div class='qb-brand-name'>QuickBasket</div>"
+        "<div class='qb-brand-sub'>Support Operations</div>"
+        "</div>"
+        "</div>",
         unsafe_allow_html=True,
     )
+    initials = html.escape((display_text(actor).strip() or "S")[:2].upper())
     st.sidebar.markdown(
         "<div class='qb-user'>"
+        f"<div class='qb-user-avatar'>{initials}</div>"
+        "<div>"
         "<strong>"
         f"{html.escape(display_text(actor))}"
         "</strong>"
         f"<span>Staff session · {html.escape(thread_id[:8])}</span>"
+        "</div>"
         "</div>",
         unsafe_allow_html=True,
     )
