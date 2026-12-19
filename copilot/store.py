@@ -10,6 +10,14 @@ from copilot.config import store_today
 from copilot.safety import mask_pii
 
 
+_PHONE_CANDIDATE_PATTERN = re.compile(
+    r"(?<!\d)(?:"
+    r"\+?92[\s-]?3\d{2}[\s-]?\d{3}[\s-]?\d{4}|"
+    r"0?3\d{2}[\s-]?\d{3}[\s-]?\d{4}"
+    r")(?!\d)"
+)
+
+
 def normalize_order_id(text: str) -> str | None:
     """Normalize a supported order ID to `QB-####`, or return `None`."""
     match = re.fullmatch(
@@ -53,6 +61,31 @@ class Store:
         if len(digits) < 7:
             return "[PHONE]"
         return f"{digits[:4]}-*****{digits[-2:]}"
+
+    @staticmethod
+    def _normalize_phone_digits(value: str) -> str:
+        """Normalize a phone value to the local `03XXXXXXXXX` digit form."""
+        digits = re.sub(r"\D", "", value)
+        if len(digits) == 12 and digits.startswith("92"):
+            return f"0{digits[2:]}"
+        if len(digits) == 10 and digits.startswith("3"):
+            return f"0{digits}"
+        return digits
+
+    def order_ids_for_phone(self, text: str) -> list[str]:
+        """Return order IDs whose full registered phone number appears in `text`."""
+        candidates = {
+            self._normalize_phone_digits(match.group())
+            for match in _PHONE_CANDIDATE_PATTERN.finditer(text)
+        }
+        candidates.discard("")
+        if not candidates:
+            return []
+        return [
+            order["order_id"]
+            for order in self._orders.values()
+            if self._normalize_phone_digits(order["phone"]) in candidates
+        ]
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
         """Return the contract order shape, with phone and note personal data masked."""

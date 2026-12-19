@@ -86,3 +86,10 @@ The chat prints tool progress as before. When a refund pauses, it prints the ord
 - Per-thread state must not use module globals; the checkpointer-backed state keeps chats isolated.
 - Built-in limit messages may need polite normalization before display.
 - Evals use the real model and free-tier quota; they stay outside pytest and are run only when credentials are configured.
+## 8. G13 addendum — Order identity verification (2026-12-19)
+- Root cause: the console's `get_order` tool returned any order for a guessed sequential ID (`QB-1002`) with no ownership check in Python.
+- `copilot/store.py`: add `Store.order_ids_for_phone(text)` that extracts and normalizes phone candidates and returns only orders whose registered phone digits match exactly.
+- `copilot/guardrails.py`: add `verified_orders` to `GuardrailState`; `GuardrailMiddleware.before_agent` scans the raw human message (before R5 masking) and stores matched order IDs for that thread; `is_order_verified(runtime, order_id)` checks the state for tools.
+- `copilot/agent.py`: `build_agent(..., require_order_verification=False)`; when enabled, `get_order`, `check_refund`, `issue_refund`, and order-scoped `create_ticket` return a fixed `verification_required` result without calling the store, log `order_verification_required` (WARNING, no phone text), and the system prompt adds identity-verification rules. Default stays off to preserve CLI/API/contract behavior.
+- `copilot/streamlit_app.py` and `copilot/api.py`: the console `_get_agent` and the public API chat context enable `require_order_verification=True`.
+- Tests: `tests/test_order_verification.py` covers G13-a to G13-g.

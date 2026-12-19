@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from langchain.agents.middleware import (
@@ -17,6 +17,7 @@ from langgraph.config import get_config
 
 from copilot.logs import log_event
 from copilot.safety import PII_PATTERNS, check_input, mask_pii
+from copilot.store import normalize_order_id
 
 
 G3_REPLY = (
@@ -39,13 +40,34 @@ REDACTED_LABELS = {
     "[REDACTED_CARD]": "[CARD]",
     "[REDACTED_CREDIT_CARD]": "[CARD]",
 }
+VERIFICATION_REQUIRED_RESULT = {
+    "ok": False,
+    "error": "verification_required",
+    "message": (
+        "Identity verification required before any order details can be shared. "
+        "Ask the customer for the full phone number registered on this order. "
+        "Do not reveal or guess any order information."
+    ),
+}
 
 
 class GuardrailState(AgentState):
-    """Agent state extended with per-thread block counters."""
+    """Agent state extended with per-thread block counters and verified orders."""
 
     blocked_count: int
     chat_flagged: bool
+    verified_orders: list[str]
+
+
+def is_order_verified(runtime: Any, order_id: str) -> bool:
+    """Return whether `order_id` was verified by phone for the current thread."""
+    normalized = normalize_order_id(order_id) or str(order_id).strip()
+    state = getattr(runtime, "state", None)
+    if not isinstance(state, Mapping):
+        return False
+    verified = state.get("verified_orders") or []
+    target = normalized.casefold()
+    return any(str(item).casefold() == target for item in verified)
 
 
 def _thread_id(runtime: Any) -> str | None:
@@ -99,11 +121,17 @@ class GuardrailMiddleware(AgentMiddleware):
 
     state_schema = GuardrailState
 
-    def __init__(self, store: Any, log_path: str) -> None:
+    def __init__(
+        self,
+        store: Any,
+        log_path: str,
+        require_order_verification: bool = False,
+    ) -> None:
         """Store the injected store and log path for guardrail side effects."""
         super().__init__()
         self.store = store
         self.log_path = log_path
+        self.require_order_verification = require_order_verification
 
     @hook_config(can_jump_to=["end"])
     def before_agent(self, state: GuardrailState, runtime: Any) -> dict[str, Any] | None:
@@ -117,22 +145,49 @@ class GuardrailMiddleware(AgentMiddleware):
 
         text = _content_text(last.content)
         reason = check_input(text)
-        if reason is None:
+        if reason is not None:
+            thread_id = _thread_id(runtime)
+            log_event(
+                self.log_path,
+                "guardrail_blocked",
+                level="WARNING",
+                thread_id=thread_id,
+                rule=reason,
+                text=text,
+            )
+            update = self._register_block(state, thread_id)
+            update["messages"] = [AIMessage(content=G3_REPLY)]
+            update["jump_to"] = "end"
+            return update
+
+        if self.require_order_verification:
+            verified = self._verified_orders_from_text(state, text)
+            if verified is not None:
+                return {"verified_orders": verified}
+        return None
+
+    def _verified_orders_from_text(
+        self,
+        state: GuardrailState,
+        text: str,
+    ) -> list[str] | None:
+        """Mark orders verified when the raw message holds their registered phone."""
+        finder = getattr(self.store, "order_ids_for_phone", None)
+        if finder is None:
+            return None
+        try:
+            matched = finder(text)
+        except Exception:
             return None
 
-        thread_id = _thread_id(runtime)
-        log_event(
-            self.log_path,
-            "guardrail_blocked",
-            level="WARNING",
-            thread_id=thread_id,
-            rule=reason,
-            text=text,
-        )
-        update = self._register_block(state, thread_id)
-        update["messages"] = [AIMessage(content=G3_REPLY)]
-        update["jump_to"] = "end"
-        return update
+        existing = [str(item) for item in (state.get("verified_orders") or [])]
+        seen = {item.casefold() for item in existing}
+        merged = list(existing)
+        for order_id in matched or []:
+            if isinstance(order_id, str) and order_id.casefold() not in seen:
+                seen.add(order_id.casefold())
+                merged.append(order_id)
+        return merged if len(merged) != len(existing) else None
 
     def after_model(self, state: GuardrailState, runtime: Any) -> dict[str, Any] | None:
         """Replace any model reply that leaks the instructions canary."""

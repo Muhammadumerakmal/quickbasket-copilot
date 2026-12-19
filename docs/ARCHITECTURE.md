@@ -36,7 +36,7 @@ Customer/staff input
 
 ## Agent middleware order
 `build_agent` applies:
-1. `GuardrailMiddleware` — `before_agent` blocks unsafe input; `after_model` replaces canary leaks and counts strikes.
+1. `GuardrailMiddleware` — `before_agent` blocks unsafe input and, on web surfaces, marks orders verified when the raw message contains their registered phone; `after_model` replaces canary leaks and counts strikes. Order-scoped tools refuse unverified orders with `verification_required` and log `order_verification_required`.
 2. `R5PIIMiddleware` — masks all four PII types before model calls and in replies.
 3. Built-in `PIIMiddleware` instances — defence in depth for the same R5 patterns.
 4. `HumanInTheLoopMiddleware` — interrupts before `issue_refund`.
@@ -62,7 +62,7 @@ LangGraph's `SqliteSaver` stores checkpoints in the same database file. All stor
 
 ## Session and authorization model
 - **Streamlit:** PBKDF2 login -> opaque session token in the URL (`sid`) -> session row binds token to user and thread -> thread owner enforced on approvals and reads -> logout deletes the session.
-- **FastAPI:** `POST /auth/login` returns an opaque bearer token -> staff endpoints require a valid token -> thread ownership prevents cross-session approvals/reads -> refund decisions validate actor, decision, reason, and pending requests before resuming.
+- **FastAPI:** `POST /auth/login` returns an opaque bearer token -> staff endpoints require a valid token -> thread ownership prevents cross-session approvals/reads -> refund decisions validate actor, decision, reason, and pending requests before resuming. The public `/chat` route still requires the registered order phone before any order-scoped tool returns data.
 - **CLI:** local operator session with a random thread ID per chat; refund decisions are typed interactively and logged.
 
 ## Error handling

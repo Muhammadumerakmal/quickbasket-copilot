@@ -72,6 +72,39 @@ def test_api_health_needs_no_auth(tmp_path: Path, monkeypatch: Any) -> None:
     assert response.headers["Cache-Control"] == "no-store"
 
 
+def test_api_public_chat_hides_order_details_until_phone_verification(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    fake = FakeChatModel(
+        responses=[
+            {"name": "get_order", "args": {"order_id": "QB-1002"}},
+            "Please share the phone number registered on the order.",
+            {"name": "get_order", "args": {"order_id": "QB-1002"}},
+            "Order QB-1002 was delivered.",
+        ]
+    )
+    client, _ = _client(tmp_path, monkeypatch, model=fake)
+
+    first = client.post(
+        "/chat",
+        json={"thread_id": "public-verify", "message": "Show me order QB-1002"},
+    )
+    assert first.status_code == 200
+    first_tool = [m.content for m in fake.messages_received[-1] if m.type == "tool"][-1]
+    assert "verification_required" in str(first_tool)
+    for secret in ("Bilal", "Tomatoes", "1490"):
+        assert secret not in str(first_tool)
+
+    second = client.post(
+        "/chat",
+        json={"thread_id": "public-verify", "message": "My phone is 0373-1345678"},
+    )
+    assert second.status_code == 200
+    second_tool = [m.content for m in fake.messages_received[-1] if m.type == "tool"][-1]
+    assert "verification_required" not in str(second_tool)
+    assert "Bilal" in str(second_tool)
+
+
 def test_api_chat_returns_reply_and_persists_logs(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
@@ -165,7 +198,7 @@ def test_api_refund_approval_flow_executes_and_records(
         "/chat",
         json={
             "thread_id": "thread-refund",
-            "message": "The milk in QB-1001 was damaged.",
+            "message": "The milk in QB-1001 was damaged. My phone is 0300-1234567.",
         },
     )
     assert chat.status_code == 200

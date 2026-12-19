@@ -935,6 +935,7 @@ def _get_agent(
                 store,
                 checkpointer=checkpointer,
                 log_path=str(LOG_PATH),
+                require_order_verification=True,
             )
             st.session_state[f"store:{actor}:{thread_id}"] = store
         except ValueError as error:

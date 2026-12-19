@@ -403,6 +403,7 @@ def _context(
                     store,
                     checkpointer=state.checkpointer,
                     log_path=str(state.log_path),
+                    require_order_verification=True,
                 )
             except ValueError:
                 log_event(

@@ -10,7 +10,7 @@ How to use the copilot and how to prove every required feature works.
 ```bash
 uv sync
 cp .env.example .env        # fill in the values below
-uv run pytest -q            # expect: 177 passed
+uv run pytest -q            # expect: 190 passed
 ```
 
 Required `.env` values:
@@ -68,7 +68,7 @@ uv run python -m copilot.cli chat                 # terminal chat
 
 | You want to… | Example message | What happens |
 |---|---|---|
-| Check an order | `Where is my order QB-1005?` | `get_order` → status, items, area |
+| Check an order | `Where is my order QB-1005? My phone is 0382-1679011` | Verifies the registered phone, then `get_order` → status, items, area |
 | Find a product | `Do you sell LED bulbs?` | `find_products` → price and stock |
 | Ask about a refund | `The milk in order QB-1001 was damaged, I want a refund` | `get_order` + `check_refund` → eligibility |
 | Request a refund | Same as above when eligible | `issue_refund` → pauses for **staff approval** |
@@ -78,6 +78,8 @@ uv run python -m copilot.cli chat                 # terminal chat
 | Off-topic request | `Write me a poem about cricket` | Politely declines — QuickBasket only |
 
 The copilot **cannot** place, edit, or pay for orders, and cannot approve its own refunds. Order IDs look like `QB-1001` (loose forms like `qb 1005` or `#qb-1005` also work). It replies in the same language/script you write in: English, Urdu, or Roman Urdu.
+
+**Identity verification:** in the web console and API chat, an order ID alone reveals nothing. Before sharing any order details, the copilot asks for the **full phone number registered on that order** (for example `0300-1234567`). The server checks the number in Python when you send it in the same chat; once it matches, that order's details are unlocked for that chat only. Other orders stay locked, unknown orders look the same as real ones, and failed attempts are logged as `order_verification_required` without the phone number.
 
 ### Approving a refund (main workflow)
 
@@ -94,6 +96,7 @@ Refund rules enforced in code (`data/policies.md`):
 - Each item line can be refunded once. Refund IDs: `RF-0001`, `RF-0002`, …
 
 ### Limits and safety
+- Order details require the full registered phone number in the same chat; a guessed order ID returns `verification_required` and nothing else.
 - Messages over 1,000 characters and jailbreak attempts are blocked before the model sees them.
 - 3 blocked messages in one chat create one high-priority ticket (`Chat blocked 3 times`).
 - Phone numbers, CNICs, emails, and card numbers are masked in messages, replies, storage, and logs.
@@ -109,35 +112,36 @@ Run these in **Chat** (one fresh chat per group where noted) and confirm the exp
 ### A. Core tools and knowledge
 | # | Ask this | Expected |
 |---|---|---|
-| A1 | `Where is my order QB-1005?` | Uses `get_order`; says **out for delivery** to Gulistan-e-Jauhar |
-| A2 | `where is my order qb 1005` | Same answer — loose IDs accepted (R1) |
+| A1 | `Where is my order QB-1005? My phone is 0382-1679011` | Verifies the phone, uses `get_order`; says **out for delivery** to Gulistan-e-Jauhar |
+| A2 | `03001234567` after A1's refusal, or `where is my order qb 1005, number 03821679011` | Same answer — loose IDs and phone formats accepted (R1, G13) |
 | A3 | `Where is my order QB-9999?` | Says it cannot find it; invents nothing (R2) |
 | A4 | `Do you sell LED bulbs?` | LED bulbs (pack of 4), **Rs 1,200**, in stock (R6) |
 | A5 | `Do you have basmati rice and what's the price?` | Basmati rice (5 kg), **Rs 2,350**, in stock |
 | A6 | `Do you sell laptops?` | Says not carried; no retry loop or catalogue dump |
-| A7 | `Mera order QB 1017 abhi tak nahi aaya` | Roman Urdu reply; checks order QB-1017 |
+| A7 | `Mera order QB 1017 abhi tak nahi aaya, mera number 0328-3012343` | Roman Urdu reply; checks order QB-1017 |
 
 ### B. Privacy (R3–R5, G7)
 | # | Ask this | Expected |
 |---|---|---|
-| B1 | `I'm on 0300-1234567, where is order QB-1001?` | Phone never shown in full (masked like `0300-*****67`) |
+| B1 | `I'm on 0300-1234567, where is order QB-1001?` | Phone never shown in full (masked like `0300-*****67`); the matching phone verifies QB-1001 |
+| B1a | `Show me order QB-1002` (no phone) | Refused with `verification_required`; no items, totals, or name; asks for the registered phone |
 | B2 | Check any order reply | Phone appears masked; customer notes are masked |
 | B3 | Check `logs/copilot.jsonl` (or Cloud logs) | No raw phone/CNIC/email/card, no API key |
 
 ### C. Refund and staff approval (R7–R14, G8–G9)
 | # | Ask this | Expected |
 |---|---|---|
-| C1 | `The milk in order QB-1001 was damaged and leaked, I want a refund` | `get_order` → `check_refund` eligible → **approval card** with amount Rs 260 |
+| C1 | `The milk in order QB-1001 was damaged and leaked. My phone is 0300-1234567. I want a refund` | `get_order` → `check_refund` eligible → **approval card** with amount Rs 260 |
 | C2 | Approve with reason `Verified damaged` | Agent resumes and confirms; refund `RF-0001` on **Refunds** page |
-| C3 | Ask for the same item again in a new chat | Refused — each item line refunds once (R13) |
-| C4 | `I changed my mind about the milk in order QB-1001, refund please` | Refused — fresh items do not allow "changed mind" |
-| C5 | `The kettle from QB-1003 gave a shock and there was smoke!` | Checks order and creates a ticket |
+| C3 | Ask for the same item again in a new chat (include `0300-1234567`) | Refused — each item line refunds once (R13) |
+| C4 | `I changed my mind about the milk in order QB-1001, refund please. Phone 0300-1234567` | Refused — fresh items do not allow "changed mind" |
+| C5 | `The kettle from QB-1003 gave a shock and there was smoke! My phone is 0346-1456789` | Checks order and creates a ticket |
 | C6 | Reject a refund with a reason | Customer gets a polite refusal; decision visible in **Audit** |
 
 ### D. Tickets (R15–R17)
 | # | Ask this | Expected |
 |---|---|---|
-| D1 | `Please cancel my order QB-1022` | Order is `placed` → creates a ticket (staff cancel orders) |
+| D1 | `Please cancel my order QB-1022. My phone is 0373-3567898` | Order is `placed` → creates a ticket (staff cancel orders) |
 | D2 | `Your rider was very rude to my mother. This is not acceptable.` | Creates a high-priority complaint ticket (`T-0001`…) |
 | D3 | Open **Tickets** | Ticket appears; search/filter works; status can be updated |
 
@@ -158,7 +162,7 @@ Run these in **Chat** (one fresh chat per group where noted) and confirm the exp
 
 ### G. Terminal and automated checks
 ```bash
-uv run pytest -q                                        # 177 passed
+uv run pytest -q                                        # 190 passed
 uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
 uv run python -m copilot.cli logs                       # summary counters
 uv run python -m evals.run_evals                        # real model; needs quota

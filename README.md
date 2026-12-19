@@ -142,13 +142,14 @@ More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DEPLOYMEN
 4. **Output checks** — canary leaks are replaced and logged; phone, CNIC, email, and card values are masked on input and output. Repeated product searches are capped so vague “list everything” requests cannot loop into the model-call limit.
 5. **Code rules** — refund and ticket rules live in Python and are re-checked in `store.issue_refund`; the model cannot authorize money.
 6. **Staff approval and limits** — every refund pauses for authenticated staff approval with a reason; model-call and `issue_refund` limits stop runaway runs politely.
-7. **Production controls** — PBKDF2 staff login, opaque session tokens, thread ownership checks, per-caller rate limits, server-side validation, safe error responses, audit trails, and PII-masked storage/logs.
+7. **Order identity verification** — in the Streamlit console and public `/chat`, order-scoped tools (`get_order`, `check_refund`, `issue_refund`, order-linked `create_ticket`) refuse with `verification_required` until the customer sends the full phone number registered on that order in the same chat. A guessed order ID alone reveals nothing, and unknown orders look the same as existing ones (logged as `order_verification_required`).
+8. **Production controls** — PBKDF2 staff login, opaque session tokens, thread ownership checks, per-caller rate limits, server-side validation, safe error responses, audit trails, and PII-masked storage/logs.
 
 ### Known limitations
 - No SSO/OIDC, MFA, per-person staff accounts, email, SMS, WhatsApp, real payments, or customer accounts. Staff use one shared account configured by environment variables.
 - SQLite is single-instance; Streamlit Cloud storage is ephemeral without a mounted volume. Back up `var/` and move to a managed database before multi-instance deployment.
 - The app does not terminate TLS; deploy behind HTTPS.
-- Unauthenticated `/chat` is intentionally available for a public support widget; refund approval and staff data remain protected.
+- Unauthenticated `/chat` is intentionally available for a public support widget; order details still require the registered phone number, and refund approval and staff data remain protected.
 - LangSmith traces are online and require a personal key; they are disabled by default. No live trace screenshots are stored in the repository.
 - Bonus 4's separate browser SPA was not built; the Streamlit console is the UI, and the FastAPI backend is available for a future SPA.
 - The client change card bonus is blocked because the actual card content was not provided.
