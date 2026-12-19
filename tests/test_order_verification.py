@@ -216,7 +216,7 @@ def test_G13d_unverified_create_ticket_with_order_id_is_refused_but_plain_ticket
     assert len(store.list_tickets()) == 1
 
 
-def test_G13d_unverified_issue_refund_does_not_pay_after_approval(tmp_path: Path) -> None:
+def test_G13d_unverified_issue_refund_never_pauses_or_pays(tmp_path: Path) -> None:
     store = Store()
     model = FakeChatModel(
         responses=[
@@ -225,22 +225,49 @@ def test_G13d_unverified_issue_refund_does_not_pay_after_approval(tmp_path: Path
         ]
     )
     agent, log_path = _console_agent(tmp_path, model, store)
-    config = {"configurable": {"thread_id": "gated-refund"}}
+
+    result = _invoke(agent, "Refund the sugar in QB-1002", "gated-refund")
+
+    assert not result.get("__interrupt__")
+    assert store.list_refunds() == []
+    tool_content = _tool_contents(model)[-1]
+    assert "verification_required" in tool_content
+    assert "eligible" not in tool_content.casefold()
+    events = [event for event in _records(log_path) if event["event"] == "order_verification_required"]
+    assert any(event["tool"] == "issue_refund" and event["order_id"] == "QB-1002" for event in events)
+
+
+def test_G13d_verified_issue_refund_still_requires_staff_approval(tmp_path: Path) -> None:
+    store = Store()
+    model = FakeChatModel(
+        responses=[
+            {"name": "issue_refund", "args": {"order_id": "QB-1002", "sku": "G-203", "reason": "damaged"}},
+            "Refund processed.",
+        ]
+    )
+    agent, _ = _console_agent(tmp_path, model, store)
+    config = {"configurable": {"thread_id": "verified-refund"}}
 
     first = agent.invoke(
-        {"messages": [HumanMessage(content="Refund the sugar in QB-1002")]},
+        {
+            "messages": [
+                HumanMessage(
+                    content="My phone is 0373-1345678. Refund the sugar G-203 in QB-1002, damaged."
+                )
+            ]
+        },
         config=config,
     )
     assert first.get("__interrupt__")
+    assert store.list_refunds() == []
 
-    agent.invoke(
+    result = agent.invoke(
         Command(resume={"decisions": [{"type": "approve", "message": "approved by staff"}]}),
         config=config,
     )
 
-    assert store.list_refunds() == []
-    events = [event for event in _records(log_path) if event["event"] == "order_verification_required"]
-    assert any(event["tool"] == "issue_refund" and event["order_id"] == "QB-1002" for event in events)
+    assert len(store.list_refunds()) == 1
+    assert result["messages"][-1].content == "Refund processed."
 
 
 def test_G13e_default_build_agent_keeps_direct_lookup_behavior(tmp_path: Path) -> None:

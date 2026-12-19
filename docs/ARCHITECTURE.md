@@ -39,7 +39,7 @@ Customer/staff input
 1. `GuardrailMiddleware` — `before_agent` blocks unsafe input and, on web surfaces, marks orders verified when the raw message contains their registered phone; `after_model` replaces canary leaks and counts strikes. Order-scoped tools refuse unverified orders with `verification_required` and log `order_verification_required`.
 2. `R5PIIMiddleware` — masks all four PII types before model calls and in replies.
 3. Built-in `PIIMiddleware` instances — defence in depth for the same R5 patterns.
-4. `HumanInTheLoopMiddleware` — interrupts before `issue_refund`.
+4. `HumanInTheLoopMiddleware` — interrupts before `issue_refund`; on verification-enabled surfaces the `when` predicate skips the interrupt for unverified or order-less requests (the tool then returns `verification_required`).
 5. `ModelCallLimitMiddleware` — at most 8 model calls per run; a resumed run counts from zero.
 6. `ToolCallLimitMiddleware` — at most 2 `issue_refund` requests per thread.
 7. `LimitMessageMiddleware` — replaces built-in limit text with a polite QuickBasket reply.
@@ -50,6 +50,7 @@ Customer/staff input
 |---|---|
 | `sessions` | `token`, `username`, `current_thread`, `created_at` |
 | `thread_owners` | `thread_id`, `username`, `created_at` |
+| `thread_clients` | `thread_id`, `client_key`, `created_at` |
 | `tickets` | `ticket_id`, `session_id`, `summary`, `category`, `priority`, `order_id`, `status`, `created_at` |
 | `refunds` | `refund_id`, `session_id`, `order_id`, `sku`, `reason`, `amount`, `decision`, `actor`, `created_at`; unique `(order_id, sku)` |
 | `chat_messages` | `id`, `session_id`, `role`, `content`, `created_at` |
@@ -62,7 +63,7 @@ LangGraph's `SqliteSaver` stores checkpoints in the same database file. All stor
 
 ## Session and authorization model
 - **Streamlit:** PBKDF2 login -> opaque session token in the URL (`sid`) -> session row binds token to user and thread -> thread owner enforced on approvals and reads -> logout deletes the session.
-- **FastAPI:** `POST /auth/login` returns an opaque bearer token -> staff endpoints require a valid token -> thread ownership prevents cross-session approvals/reads -> refund decisions validate actor, decision, reason, and pending requests before resuming. The public `/chat` route still requires the registered order phone before any order-scoped tool returns data.
+- **FastAPI:** `POST /auth/login` returns an opaque bearer token -> staff endpoints require a valid token -> thread ownership prevents cross-session approvals/reads -> refund decisions validate actor, decision, reason, and pending requests before resuming. The public `/chat` route still requires the registered order phone before any order-scoped tool returns data, and binds each anonymous thread to a hash of the first caller's host + user agent (`thread_clients`) so another caller cannot reuse the thread ID and inherit verified orders.
 - **CLI:** local operator session with a random thread ID per chat; refund decisions are typed interactively and logged.
 
 ## Error handling

@@ -93,3 +93,8 @@ The chat prints tool progress as before. When a refund pauses, it prints the ord
 - `copilot/agent.py`: `build_agent(..., require_order_verification=False)`; when enabled, `get_order`, `check_refund`, `issue_refund`, and order-scoped `create_ticket` return a fixed `verification_required` result without calling the store, log `order_verification_required` (WARNING, no phone text), and the system prompt adds identity-verification rules. Default stays off to preserve CLI/API/contract behavior.
 - `copilot/streamlit_app.py` and `copilot/api.py`: the console `_get_agent` and the public API chat context enable `require_order_verification=True`.
 - Tests: `tests/test_order_verification.py` covers G13-a to G13-g.
+
+## 9. Hardening pass (2026-12-19)
+- `copilot/agent.py`: HITL `when` predicate skips the approval interrupt for unverified/order-less `issue_refund`; verified orders keep the approve/reject pause.
+- `copilot/database.py`, `copilot/api.py`: `thread_clients` binds anonymous `/chat` threads to a SHA-256 of client host + user agent; mismatches return 403.
+- `copilot/streamlit_app.py`: `login_rate_ok` applies per-username and per-client-IP login buckets, failing closed.

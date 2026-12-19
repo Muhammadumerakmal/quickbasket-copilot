@@ -7,6 +7,7 @@ not reimplement refund or ticket business rules.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -497,6 +498,13 @@ def _rate_key(request: Request, actor: str | None, prefix: str) -> str:
     return f"{prefix}:{identity}"
 
 
+def _anonymous_client_key(request: Request) -> str:
+    """Hash the caller host and user agent to bind anonymous chat threads."""
+    host = request.client.host if request.client is not None else "unknown"
+    user_agent = request.headers.get("user-agent", "")
+    return hashlib.sha256(f"{host}\0{user_agent}".encode("utf-8")).hexdigest()
+
+
 def create_app(
     *,
     model: Any | None = None,
@@ -678,6 +686,15 @@ def create_app(
         if actor is not None:
             try:
                 database.bind_thread_owner(payload.thread_id, actor)
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN, detail=str(error)
+                ) from error
+        else:
+            try:
+                database.bind_thread_client(
+                    payload.thread_id, _anonymous_client_key(request)
+                )
             except ValueError as error:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN, detail=str(error)

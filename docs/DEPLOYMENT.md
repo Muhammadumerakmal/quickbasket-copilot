@@ -32,6 +32,7 @@ Deployment notes:
 - One Streamlit instance is supported. Multi-instance deployment needs a managed database and explicit approval.
 - Authentication is a single shared staff account from `STAFF_USERNAME`/`STAFF_PASSWORD_HASH`. MFA, SSO/OIDC, per-person accounts, and password recovery are not implemented; put an identity-aware proxy in front of the app if those are required.
 - Serve the app and API only behind HTTPS/TLS (for example a reverse proxy such as Caddy, nginx, or a managed platform). The application itself does not terminate TLS.
+- Anonymous `/chat` threads are bound to a hash of the caller's host and user agent. Behind a reverse proxy, enable proxy headers (for example `uvicorn --proxy-headers --forwarded-allow-ips=<proxy>` or the platform's equivalent) so `request.client.host` is the real client; otherwise all clients behind the proxy share one fingerprint.
 - SQLite has no built-in multi-worker coordination or remote replication. Back up `var/` and use a managed database before running more than one instance or worker.
 - `.streamlit/config.toml` sets the theme and XSRF protection and disables usage stats.
 

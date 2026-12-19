@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,22 @@ from copilot.logs import log_event
 
 
 TOOL_NAMES = ["get_order", "find_products", "check_refund", "issue_refund", "create_ticket"]
+
+
+def _refund_gate(require_order_verification: bool) -> Any:
+    """Build the HITL `when` predicate that pauses only verified refunds."""
+
+    def needs_approval(request: Any) -> bool:
+        if not require_order_verification:
+            return True
+        tool_call = getattr(request, "tool_call", None)
+        args = tool_call.get("args", {}) if isinstance(tool_call, Mapping) else {}
+        order_id = args.get("order_id") if isinstance(args, Mapping) else None
+        if not isinstance(order_id, str) or not order_id.strip():
+            return False
+        return is_order_verified(request, order_id)
+
+    return needs_approval
 
 
 def _thread_id(runtime: ToolRuntime) -> str | None:
@@ -288,7 +305,14 @@ def build_agent(
     # approval interrupt. ToolCallLimitMiddleware stays after HITL so its
     # counts are recorded before staff approval.
     middleware = [
-        HumanInTheLoopMiddleware(interrupt_on={"issue_refund": True}),
+        HumanInTheLoopMiddleware(
+            interrupt_on={
+                "issue_refund": {
+                    "allowed_decisions": ["approve", "edit", "reject", "respond"],
+                    "when": _refund_gate(require_order_verification),
+                }
+            }
+        ),
         GuardrailMiddleware(
             store,
             str(log_path),

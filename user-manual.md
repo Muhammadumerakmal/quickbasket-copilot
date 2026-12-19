@@ -10,7 +10,7 @@ How to use the copilot and how to prove every required feature works.
 ```bash
 uv sync
 cp .env.example .env        # fill in the values below
-uv run pytest -q            # expect: 190 passed
+uv run pytest -q            # expect: 193 passed
 ```
 
 Required `.env` values:
@@ -97,10 +97,12 @@ Refund rules enforced in code (`data/policies.md`):
 
 ### Limits and safety
 - Order details require the full registered phone number in the same chat; a guessed order ID returns `verification_required` and nothing else.
+- Unverified refund requests never reach the approval card or show an amount; verified refunds still pause for staff approval.
+- Public API chat threads are bound to the first caller; another caller reusing the same thread ID gets 403.
 - Messages over 1,000 characters and jailbreak attempts are blocked before the model sees them.
 - 3 blocked messages in one chat create one high-priority ticket (`Chat blocked 3 times`).
 - Phone numbers, CNICs, emails, and card numbers are masked in messages, replies, storage, and logs.
-- Rate limits: 20 chats / 5 min per staff user, 5 login attempts / 5 min, 10 approvals / 5 min.
+- Rate limits: 20 chats / 5 min per staff user, 5 login attempts / 5 min per username and per client IP, 10 approvals / 5 min.
 - Never ask for or enter card numbers, PINs, or passwords in chat.
 
 ---
@@ -162,7 +164,7 @@ Run these in **Chat** (one fresh chat per group where noted) and confirm the exp
 
 ### G. Terminal and automated checks
 ```bash
-uv run pytest -q                                        # 190 passed
+uv run pytest -q                                        # 193 passed
 uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
 uv run python -m copilot.cli logs                       # summary counters
 uv run python -m evals.run_evals                        # real model; needs quota

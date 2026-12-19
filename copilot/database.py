@@ -65,6 +65,12 @@ class Database:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS thread_clients (
+                    thread_id TEXT PRIMARY KEY,
+                    client_key TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS tickets (
                     ticket_id TEXT PRIMARY KEY,
                     session_id TEXT NOT NULL,
@@ -252,6 +258,26 @@ class Database:
                 (thread_id,),
             ).fetchone()
         return str(row["username"]) if row is not None else None
+
+    def bind_thread_client(self, thread_id: str, client_key: str) -> None:
+        """Bind a public chat thread to one anonymous client fingerprint."""
+        normalized = client_key.strip()
+        if not normalized:
+            raise ValueError("A client fingerprint is required.")
+        with self._lock, self._connection:
+            row = self._connection.execute(
+                "SELECT client_key FROM thread_clients WHERE thread_id = ?",
+                (thread_id,),
+            ).fetchone()
+            if row is not None:
+                if row["client_key"] != normalized:
+                    raise ValueError("This thread belongs to another chat session.")
+                return
+            self._connection.execute(
+                "INSERT INTO thread_clients(thread_id, client_key, created_at) "
+                "VALUES (?, ?, ?)",
+                (thread_id, normalized, _now()),
+            )
 
     def insert_ticket(self, record: dict[str, Any]) -> None:
         """Persist one ticket record."""

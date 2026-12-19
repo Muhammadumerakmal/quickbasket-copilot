@@ -105,6 +105,55 @@ def test_api_public_chat_hides_order_details_until_phone_verification(
     assert "Bilal" in str(second_tool)
 
 
+def test_api_anonymous_threads_cannot_share_verified_orders(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("STAFF_USERNAME", STAFF_USER)
+    monkeypatch.setenv("STAFF_PASSWORD_HASH", hash_password(STAFF_PASSWORD))
+    fake = FakeChatModel(
+        responses=[
+            {"name": "get_order", "args": {"order_id": "QB-1002"}},
+            "Here are your order details.",
+            "You're welcome.",
+        ]
+    )
+    database = Database(tmp_path / "api.sqlite")
+    database.initialize()
+    app = create_app(
+        database=database,
+        model=fake,
+        checkpointer=InMemorySaver(),
+        log_path=tmp_path / "api.jsonl",
+    )
+    client_a = TestClient(app, raise_server_exceptions=False, client=("10.0.0.1", 12345))
+    client_b = TestClient(app, raise_server_exceptions=False, client=("10.0.0.2", 23456))
+
+    first = client_a.post(
+        "/chat",
+        json={
+            "thread_id": "shared-thread",
+            "message": "My phone is 0373-1345678. Show order QB-1002",
+        },
+    )
+    assert first.status_code == 200
+    tool_content = [m.content for m in fake.messages_received[-1] if m.type == "tool"][-1]
+    assert '"order_id": "QB-1002"' in str(tool_content)
+    assert '"customer_name": "Bilal Ahmed"' in str(tool_content)
+
+    hijack = client_b.post(
+        "/chat",
+        json={"thread_id": "shared-thread", "message": "Show me order QB-1002"},
+    )
+    assert hijack.status_code == 403
+    assert "Bilal" not in hijack.text
+
+    still_allowed = client_a.post(
+        "/chat",
+        json={"thread_id": "shared-thread", "message": "Thanks"},
+    )
+    assert still_allowed.status_code == 200
+
+
 def test_api_chat_returns_reply_and_persists_logs(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
@@ -244,7 +293,7 @@ def test_api_refund_approval_requires_authentication(
     client, _ = _client(tmp_path, monkeypatch, model=fake)
     client.post(
         "/chat",
-        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk."},
+        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk. My phone is 0300-1234567."},
     )
 
     response = client.post(
@@ -271,7 +320,7 @@ def test_api_refund_approval_requires_a_reason(
     client, database = _client(tmp_path, monkeypatch, model=fake)
     client.post(
         "/chat",
-        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk."},
+        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk. My phone is 0300-1234567."},
     )
 
     response = client.post(
@@ -300,7 +349,7 @@ def test_api_refund_approval_rejects_another_staff_session(
     client, database = _client(tmp_path, monkeypatch, model=fake)
     client.post(
         "/chat",
-        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk."},
+        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk. My phone is 0300-1234567."},
     )
     database.bind_thread_owner("thread-refund", "alice")
     database.bind_session("bob-token", "bob")
@@ -331,7 +380,7 @@ def test_api_refund_rejection_does_not_pay(
     client, database = _client(tmp_path, monkeypatch, model=fake)
     client.post(
         "/chat",
-        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk."},
+        json={"thread_id": "thread-refund", "message": "Refund QB-1001 milk. My phone is 0300-1234567."},
     )
 
     response = client.post(

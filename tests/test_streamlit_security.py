@@ -34,6 +34,32 @@ def test_unauthenticated_visitor_only_sees_login(monkeypatch: Any, tmp_path: Pat
     assert app.radio == []
 
 
+def test_login_rate_limit_covers_username_and_client_ip(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    import importlib
+
+    from copilot.database import Database
+
+    app = importlib.import_module("copilot.streamlit_app")
+
+    ip_limited = Database(tmp_path / "ip.sqlite")
+    ip_limited.initialize()
+    monkeypatch.setattr(app, "_client_ip", lambda: "203.0.113.7")
+    assert app.login_rate_ok(ip_limited, "staff") is True
+    for index in range(4):
+        assert app.login_rate_ok(ip_limited, f"other-{index}") is True
+    assert app.login_rate_ok(ip_limited, "another-user") is False
+
+    username_limited = Database(tmp_path / "user.sqlite")
+    username_limited.initialize()
+    counter = iter(f"203.0.113.{index}" for index in range(1, 10))
+    monkeypatch.setattr(app, "_client_ip", lambda: next(counter))
+    for _ in range(5):
+        assert app.login_rate_ok(username_limited, "staff") is True
+    assert app.login_rate_ok(username_limited, "staff") is False
+
+
 def test_missing_staff_configuration_fails_closed(monkeypatch: Any, tmp_path: Path) -> None:
     monkeypatch.setenv("QUICKBASKET_DB", str(tmp_path / "app.sqlite"))
     monkeypatch.delenv("STAFF_USERNAME", raising=False)

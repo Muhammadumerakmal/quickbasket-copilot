@@ -857,11 +857,7 @@ def _login(database: Database) -> None:
                 submitted = st.form_submit_button("Sign in securely", width="stretch")
 
             if submitted:
-                bucket = f"login:{username.strip().lower()}"
-                try:
-                    allowed = database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS)
-                except Exception:
-                    allowed = False
+                allowed = login_rate_ok(database, username)
                 if not allowed:
                     st.error("Too many sign-in attempts. Wait a few minutes and try again.")
                 elif authenticate(username, password):
@@ -906,6 +902,31 @@ def _allow(database: Database, bucket: str, limit: int) -> bool:
     """Apply a rate limit, failing closed if storage is unavailable."""
     try:
         return database.allow_rate(bucket, limit, WINDOW_SECONDS)
+    except Exception:
+        return False
+
+
+def _client_ip() -> str:
+    """Read the Streamlit client IP address when the runtime exposes it."""
+    try:
+        value = st.context.ip_address
+    except Exception:
+        return ""
+    return str(value).strip() if value else ""
+
+
+def login_rate_ok(database: Database, username: str) -> bool:
+    """Apply per-username and per-client-IP login limits, failing closed."""
+    buckets = [f"login:{username.strip().lower()}"]
+    ip_address = _client_ip()
+    if ip_address:
+        buckets.append(f"login-ip:{ip_address}")
+    try:
+        allowed = True
+        for bucket in buckets:
+            if not database.allow_rate(bucket, LOGIN_LIMIT, WINDOW_SECONDS):
+                allowed = False
+        return allowed
     except Exception:
         return False
 
