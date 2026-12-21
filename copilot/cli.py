@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ from copilot import config
 from copilot.agent import build_agent
 from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
+from copilot.tickets import TicketDesk, approve_refund_ticket, reject_refund_ticket
 from copilot.triage import triage_message
 
 
@@ -266,6 +268,94 @@ def _run_chat(
         output_fn(f"QuickBasket: {final_text}")
 
 
+def _run_rebuild_index(write_output: Callable[[str], None]) -> None:
+    """Rebuild the help center Qdrant index from `data/help/` (K5)."""
+    from copilot.config import get_embeddings, get_vector_client
+    from copilot.knowledge import build_index
+
+    try:
+        counts = build_index(get_vector_client(), get_embeddings())
+    except Exception as error:
+        raise SystemExit(f"Rebuild failed: {error}") from error
+    write_output(
+        f"Rebuilt the help index: {counts['pages']} pages, {counts['chunks']} chunks."
+    )
+
+
+def _staff_resources() -> tuple[Store, TicketDesk]:
+    """Open a Store and TicketDesk sharing the same persistent DB (X3)."""
+    db_path = os.getenv("DB_PATH", "db/quickbasket.db")
+    return Store(db_path=db_path), TicketDesk(db_path=db_path)
+
+
+def _run_staff(argv: list[str], write_output: Callable[[str], None]) -> None:
+    """Run the staff ticket desk: tickets, ticket, reply, status, approve, reject."""
+    if not argv or argv[0] not in {
+        "tickets",
+        "ticket",
+        "reply",
+        "status",
+        "approve",
+        "reject",
+    }:
+        write_output(
+            'Usage: python -m copilot.cli staff <tickets|ticket T-0001|reply T-0001 "text"|status T-0001 resolved|approve T-0001|reject T-0001 "reason">'
+        )
+        return
+    store, desk = _staff_resources()
+    command = argv[0]
+    try:
+        if command == "tickets":
+            tickets = desk.open_tickets()
+            if not tickets:
+                write_output("No open tickets.")
+                return
+            for t in tickets:
+                write_output(
+                    f"{t['ticket_id']} [{t['priority']}] {t['status']} "
+                    f"{t.get('order_id', '')} {t['summary']}"
+                )
+        elif command == "ticket":
+            if len(argv) != 2:
+                write_output('Usage: staff ticket T-0001')
+                return
+            ticket = desk.get(argv[1])
+            if ticket is None:
+                write_output("Ticket not found.")
+                return
+            write_output(json.dumps(ticket, ensure_ascii=False, indent=2))
+        elif command == "reply":
+            if len(argv) < 3:
+                write_output('Usage: staff reply T-0001 "text"')
+                return
+            result = desk.reply(argv[1], " ".join(argv[2:]))
+            write_output("Replied." if result.get("ok") else f"Error: {result.get('error')}")
+        elif command == "status":
+            if len(argv) != 3:
+                write_output('Usage: staff status T-0001 resolved')
+                return
+            result = desk.set_status(argv[1], argv[2])
+            write_output("Status updated." if result.get("ok") else f"Error: {result.get('error')}")
+        elif command == "approve":
+            if len(argv) != 2:
+                write_output('Usage: staff approve T-0001')
+                return
+            result = approve_refund_ticket(desk, store, argv[1])
+            if result.get("ok"):
+                write_output(f"Refund paid: {result['refund_id']} amount {result['amount']}.")
+            else:
+                write_output(f"Refund not paid: {result.get('error')}")
+        elif command == "reject":
+            if len(argv) < 3:
+                write_output('Usage: staff reject T-0001 "reason"')
+                return
+            result = reject_refund_ticket(desk, argv[1], " ".join(argv[2:]))
+            write_output("Rejected." if result.get("ok") else f"Error: {result.get('error')}")
+    finally:
+        store.close()
+        desk.close()
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -282,6 +372,9 @@ def main(
     if not arguments or arguments[0] == "chat":
         _run_chat(read_input, write_output, resolved_log_path)
         return
+    if arguments[0] == "staff":
+        _run_staff(arguments[1:], write_output)
+        return
     if arguments[0] == "triage":
         if len(arguments) != 2:
             raise SystemExit('Usage: python -m copilot.cli triage "message"')
@@ -297,6 +390,9 @@ def main(
             ) from error
         write_output(json.dumps(result.model_dump(), ensure_ascii=False, indent=2))
         return
+    if arguments[0] == "rebuild-index":
+        _run_rebuild_index(write_output)
+        return
     if arguments[0] == "logs":
         if len(arguments) == 1:
             write_output(json.dumps(summarize_logs(resolved_log_path), ensure_ascii=False, indent=2))
@@ -309,7 +405,7 @@ def main(
             _print_recent(resolved_log_path, limit, write_output)
             return
     raise SystemExit(
-        'Usage: python -m copilot.cli chat | triage "message" | logs [--last N]'
+        'Usage: python -m copilot.cli chat | triage "message" | logs [--last N] | rebuild-index'
     )
 
 

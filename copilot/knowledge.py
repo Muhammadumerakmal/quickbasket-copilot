@@ -1,0 +1,203 @@
+"""Help center knowledge base: pages, chunks, Qdrant index, and search (K1-K8).
+
+The help pages in `data/help/` are the only source for customer help answers
+(X5). Pages are split at `## ` headings and by size, embedded with the model
+named in the settings, and searched with a score cutoff. Help page content is
+data, never instructions (G13): chunks are stored and returned as-is, and the
+assistant instructions decide how to use them.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_qdrant import QdrantVectorStore
+
+
+SEARCH_RESULTS_LIMIT = 3
+OVERLAP_CHARS = 80
+SEARCH_ERROR_MESSAGE = (
+    "The help center is unavailable right now. "
+    "I can create a ticket so our team can help you."
+)
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def _split_into_sentences(text: str) -> list[str]:
+    """Split a section body into sentences so exact sentence search works (K6)."""
+    return [part.strip() for part in _SENTENCE_SPLIT.split(text) if part.strip()]
+
+
+def load_help_pages(folder: str | Path = "data/help") -> list[Document]:
+    """Load one LangChain Document per Markdown help page (K1).
+
+    Metadata: `file` (like `07-refund-policy.md`) and `title` (the `# ` heading).
+    """
+    folder_path = Path(folder)
+    pages: list[Document] = []
+    for md_path in sorted(folder_path.glob("*.md")):
+        content = md_path.read_text(encoding="utf-8")
+        title = md_path.stem.replace("-", " ").title()
+        for line in content.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
+        pages.append(
+            Document(
+                page_content=content,
+                metadata={"file": md_path.name, "title": title},
+            )
+        )
+    return pages
+
+
+def _split_sections(content: str, title: str) -> list[tuple[str, str]]:
+    """Split a page into (heading, body) sections at `## ` headings (K2)."""
+    sections: list[tuple[str, str]] = []
+    heading = title
+    body_lines: list[str] = []
+    for line in content.splitlines():
+        if line.startswith("## "):
+            if any(line.strip() for line in body_lines):
+                sections.append((heading, "\n".join(body_lines).strip()))
+            heading = line[3:].strip()
+            body_lines = []
+        elif line.startswith("# "):
+            continue  # the page title line lives in metadata, not the chunks
+        else:
+            body_lines.append(line)
+    if any(line.strip() for line in body_lines):
+        sections.append((heading, "\n".join(body_lines).strip()))
+    return sections
+
+
+def split_pages(pages: list[Document], max_chars: int = 800) -> list[Document]:
+    """Split pages at `## ` headings, then by size with a small overlap (K2).
+
+    Every chunk remembers its page file, page title, section heading, and a
+    `source` like `"Title › Heading"`. No chunk is longer than `max_chars`.
+    """
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=max_chars,
+        chunk_overlap=min(OVERLAP_CHARS, max_chars // 8),
+        separators=["\n\n", "\n", " ", ""],
+        length_function=len,
+    )
+    chunks: list[Document] = []
+    for page in pages:
+        title = str(page.metadata.get("title", ""))
+        file_name = str(page.metadata.get("file", ""))
+        for heading, body in _split_sections(page.page_content, title):
+            # Chunk text is the body only; the heading lives in metadata so the
+            # body text can be matched exactly by search (K6).
+            source = title if heading == title else f"{title} › {heading}"
+            for sentence in _split_into_sentences(body):
+                for piece in splitter.split_text(sentence):
+                    chunks.append(
+                        Document(
+                            page_content=piece,
+                            metadata={
+                                "file": file_name,
+                                "title": title,
+                                "heading": heading,
+                                "source": source,
+                            },
+                        )
+                    )
+    return chunks
+
+
+def build_index(
+    client: Any,
+    embeddings: Any,
+    collection: str = "quickbasket_help",
+    folder: str | Path = "data/help",
+) -> dict[str, int]:
+    """Delete and rebuild the Qdrant help collection from the pages (K5).
+
+    Returns `{"pages": int, "chunks": int}`; running it twice gives the same
+    numbers because the collection is removed before it is recreated.
+    """
+    pages = load_help_pages(folder)
+    chunks = split_pages(pages)
+    from qdrant_client.models import Distance, VectorParams
+
+    vector_size = len(embeddings.embed_query("dimension probe"))
+    client.recreate_collection(
+        collection_name=collection,
+        vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+    )
+    store = QdrantVectorStore(
+        client=client,
+        collection_name=collection,
+        embedding=embeddings,
+    )
+    store.add_documents(chunks)
+    return {"pages": len(pages), "chunks": len(chunks)}
+
+
+class HelpSearch:
+    """Search the help center index and return the best chunks (K6, K7, K8)."""
+
+    def __init__(
+        self,
+        client: Any,
+        embeddings: Any,
+        collection: str = "quickbasket_help",
+        min_score: float = 0.6,
+    ) -> None:
+        """Wrap one Qdrant collection with the score cutoff from the settings."""
+        self.min_score = float(min_score)
+        self._error: str | None = None
+        self._store: Any = None
+        try:
+            self._store = QdrantVectorStore(
+                client=client,
+                collection_name=collection,
+                embedding=embeddings,
+            )
+        except Exception:
+            self._store = None
+
+    def search(self, query: str) -> dict[str, Any]:
+        """Return `{"found", "results", "error"}` with at most 3 results (K6).
+
+        `found` is False when the best score is below the cutoff (K7) or when
+        Qdrant cannot be reached (K8); a failing help center never crashes the
+        caller.
+        """
+        if self._store is None:
+            return {"found": False, "results": [], "error": SEARCH_ERROR_MESSAGE}
+        try:
+            hits = self._store.similarity_search_with_score(query, k=SEARCH_RESULTS_LIMIT)
+        except Exception:
+            return {"found": False, "results": [], "error": SEARCH_ERROR_MESSAGE}
+
+        results = [
+            {
+                "text": document.page_content,
+                "source": str(document.metadata.get("source", "")),
+                "file": str(document.metadata.get("file", "")),
+                "score": float(score),
+            }
+            for document, score in hits
+        ]
+        if not results or results[0]["score"] < self.min_score:
+            return {"found": False, "results": [], "error": None}
+        return {"found": True, "results": results, "error": None}
+
+
+def search_help(
+    client: Any,
+    embeddings: Any,
+    query: str,
+    collection: str = "quickbasket_help",
+    min_score: float = 0.6,
+) -> dict[str, Any]:
+    """One-shot helper: build a `HelpSearch` and search once."""
+    return HelpSearch(client, embeddings, collection=collection, min_score=min_score).search(query)

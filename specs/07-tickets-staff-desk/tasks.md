@@ -8,7 +8,7 @@ Plan:
 5. CLI `staff` subcommands print tables/plain text and call the same functions; every mutation logs `ticket_created`/`ticket_updated`/`refund_paid`/`refund_ticket` (T12).
 
 Tasks:
-- [ ] `copilot/tickets.py`: REASONS, STATUSES, MOVES, detect_handover, TicketDesk, approve/reject
-- [ ] ≥12 tests: T2 fields, T3 transitions (allow + refuse), T5 phrase matching, T7 dedupe+note, T8 ticket creation shape, T10 field whitelist, T11 ordering + approval recheck failure, persistence across reopen
-- [ ] Staff CLI commands
-- [ ] Full suite green offline
+- [x] `copilot/tickets.py`: REASONS, STATUSES, MOVES, detect_handover, TicketDesk, approve/reject
+- [x] ≥12 tests: T2 fields, T3 transitions (allow + refuse), T5 phrase matching, T7 dedupe+note, T8 ticket creation shape, T10 field whitelist, T11 ordering + approval recheck failure, persistence across reopen
+- [x] Staff CLI commands
+- [x] Full suite green offline

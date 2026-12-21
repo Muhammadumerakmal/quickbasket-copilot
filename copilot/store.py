@@ -2,6 +2,7 @@
 
 import json
 import re
+import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -33,8 +34,17 @@ def normalize_order_id(text: str) -> str | None:
 class Store:
     """Read provided store data and expose order/product lookups."""
 
-    def __init__(self, data_dir: str | Path = "data", today: str | None = None) -> None:
-        """Load the order and product records from `data_dir` for this instance."""
+    def __init__(
+        self,
+        data_dir: str | Path = "data",
+        today: str | None = None,
+        db_path: str | None = None,
+    ) -> None:
+        """Load the order and product records from `data_dir` for this instance.
+
+        When `db_path` is given, refunds and tickets are mirrored in that
+        SQLite file and reloaded by a new `Store` with the same file (X3, R13).
+        """
         data_path = Path(data_dir)
         with (data_path / "orders.json").open(encoding="utf-8") as orders_file:
             orders: list[dict[str, Any]] = json.load(orders_file)
@@ -53,6 +63,103 @@ class Store:
         self.today = today if today is not None else store_today()
         self._refunds: list[dict[str, Any]] = []
         self._tickets: list[dict[str, Any]] = []
+        self.db_path: str | None = db_path
+        self._conn: sqlite3.Connection | None = None
+        if db_path is not None:
+            self._init_db()
+            self._load_persisted()
+
+    def _init_db(self) -> None:
+        """Create the refund and ticket mirror tables in the SQLite file."""
+        assert self.db_path is not None
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._conn:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS refunds (
+                    refund_id TEXT PRIMARY KEY,
+                    order_id TEXT NOT NULL,
+                    sku TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    amount INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS store_tickets (
+                    ticket_id TEXT PRIMARY KEY,
+                    summary TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    order_id TEXT
+                );
+                """
+            )
+
+    def _load_persisted(self) -> None:
+        """Reload persisted refunds and tickets so rules survive restarts (X3)."""
+        assert self._conn is not None
+        for row in self._conn.execute(
+            "SELECT refund_id, order_id, sku, reason, amount FROM refunds"
+        ):
+            self._refunds.append(
+                {
+                    "refund_id": row["refund_id"],
+                    "order_id": row["order_id"],
+                    "sku": row["sku"],
+                    "reason": row["reason"],
+                    "amount": row["amount"],
+                }
+            )
+        for row in self._conn.execute(
+            "SELECT ticket_id, summary, category, priority, order_id FROM store_tickets"
+        ):
+            self._tickets.append(
+                {
+                    "ticket_id": row["ticket_id"],
+                    "summary": row["summary"],
+                    "category": row["category"],
+                    "priority": row["priority"],
+                    "order_id": row["order_id"],
+                }
+            )
+
+    def _persist_refund(self, refund: dict[str, Any]) -> None:
+        if self._conn is None:
+            return
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO refunds (refund_id, order_id, sku, reason, amount) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    refund["refund_id"],
+                    refund["order_id"],
+                    refund["sku"],
+                    refund["reason"],
+                    refund["amount"],
+                ),
+            )
+
+    def _persist_ticket(self, ticket: dict[str, Any]) -> None:
+        if self._conn is None:
+            return
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO store_tickets (ticket_id, summary, category, priority, order_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    ticket["ticket_id"],
+                    ticket["summary"],
+                    ticket["category"],
+                    ticket["priority"],
+                    ticket["order_id"],
+                ),
+            )
+
+    def close(self) -> None:
+        """Close the SQLite connection when one was opened."""
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
 
     @staticmethod
     def _mask_phone(phone: str) -> str:
@@ -228,6 +335,15 @@ class Store:
                 "amount": eligibility["amount"],
             }
         )
+        self._persist_refund(
+            {
+                "refund_id": refund_id,
+                "order_id": order["order_id"],
+                "sku": order_item["sku"],
+                "reason": normalized_reason,
+                "amount": eligibility["amount"],
+            }
+        )
         return {"ok": True, "refund_id": refund_id, "amount": eligibility["amount"]}
 
     def list_refunds(self) -> list[dict[str, Any]]:
@@ -267,15 +383,15 @@ class Store:
                 return {"ok": False, "error": "Order not found."}
 
         ticket_id = f"T-{len(self._tickets) + 1:04d}"
-        self._tickets.append(
-            {
-                "ticket_id": ticket_id,
-                "summary": summary,
-                "category": category,
-                "priority": priority,
-                "order_id": normalized_order_id,
-            }
-        )
+        ticket = {
+            "ticket_id": ticket_id,
+            "summary": summary,
+            "category": category,
+            "priority": priority,
+            "order_id": normalized_order_id,
+        }
+        self._tickets.append(ticket)
+        self._persist_ticket(ticket)
         return {"ok": True, "ticket_id": ticket_id}
 
     def list_tickets(self) -> list[dict[str, Any]]:

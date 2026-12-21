@@ -115,3 +115,22 @@ class FakeChatModel(BaseChatModel):
             )
 
         return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def fake_embeddings() -> Any:
+    """Return deterministic fake embeddings for network-free RAG tests (P4).
+
+    Same text always yields the same vector and different texts yield
+    unrelated vectors, so an exact chunk text scores near 1 while other
+    text scores low.
+    """
+    from langchain_core.embeddings import DeterministicFakeEmbedding
+
+    return DeterministicFakeEmbedding(size=64)
+
+
+def memory_qdrant() -> Any:
+    """Return an in-memory Qdrant client for network-free RAG tests (P4)."""
+    from qdrant_client import QdrantClient
+
+    return QdrantClient(":memory:")

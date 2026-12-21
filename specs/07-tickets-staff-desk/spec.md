@@ -1,7 +1,7 @@
 # Spec: Feature 6 — Tickets, Handover, Staff Desk
 
 - Feature: 07 Tickets & Staff Desk
-- Status: Planned
+- Status: Done
 
 > Covers T1–T13 and the `copilot/tickets.py` contract in TECH-REQUIREMENTS-PHASE-2.md section 4.
 
