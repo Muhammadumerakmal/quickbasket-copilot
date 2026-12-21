@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from copilot.api import create_app
+from copilot.staff_api import create_app
 from copilot.auth import hash_password
 from copilot.database import Database
 from copilot.guardrails import G3_REPLY

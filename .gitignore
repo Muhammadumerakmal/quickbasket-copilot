@@ -22,3 +22,7 @@ var/
 *.db-wal
 
 .DS_Store
+
+# Phase 2 local data (never on GitHub)
+db/
+qdrant_data/

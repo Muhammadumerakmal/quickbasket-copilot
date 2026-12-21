@@ -219,7 +219,7 @@ def test_UI7c_cli_and_api_share_reply_cleanup() -> None:
     import importlib
 
     cli = importlib.import_module("copilot.cli")
-    api = importlib.import_module("copilot.api")
+    api = importlib.import_module("copilot.staff_api")
     content = [
         {"type": "text", "text": "_"},
         {"type": "text", "text": "ok"},
