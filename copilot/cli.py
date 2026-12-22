@@ -269,7 +269,7 @@ def _run_chat(
 
 
 def _run_rebuild_index(write_output: Callable[[str], None]) -> None:
-    """Rebuild the help center Qdrant index from `data/help/` (K5)."""
+    """Rebuild the help center Pinecone index from `data/help/` (K5)."""
     from copilot.config import get_embeddings, get_vector_client
     from copilot.knowledge import build_index
 

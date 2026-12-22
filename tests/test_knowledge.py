@@ -1,4 +1,6 @@
-"""Feature 4 knowledge base tests: offline via fake embeddings and in-memory Qdrant."""
+"""Feature 4 knowledge base tests: offline via fake embeddings and in-memory Pinecone."""
+
+from typing import Any
 
 from langchain_core.documents import Document
 
@@ -8,7 +10,7 @@ from copilot.knowledge import (
     load_help_pages,
     split_pages,
 )
-from tests.fakes import fake_embeddings, memory_qdrant
+from tests.fakes import fake_embeddings, memory_pinecone
 
 
 PROJECT_HELP = "data/help"
@@ -84,7 +86,7 @@ def test_K2_long_sections_keep_an_overlap() -> None:
 def test_K5_build_index_counts_and_is_idempotent() -> None:
     """Rebuilding returns the same pages/chunks counts and stores no duplicates (K5)."""
     embeddings = fake_embeddings()
-    client = memory_qdrant()
+    client = memory_pinecone()
 
     first = build_index(client, embeddings, collection="kb_test", folder=PROJECT_HELP)
     second = build_index(client, embeddings, collection="kb_test", folder=PROJECT_HELP)
@@ -92,12 +94,12 @@ def test_K5_build_index_counts_and_is_idempotent() -> None:
     assert first == second
     assert first["pages"] == 20
     assert first["chunks"] > 20
-    assert client.count("kb_test", exact=True).count == first["chunks"]
+    assert client.count("kb_test").count == first["chunks"]
 
 
 def test_K6_search_returns_best_first_with_sources() -> None:
     """Searching an exact chunk finds it best-first with text, source, file, score (K6)."""
-    client = memory_qdrant()
+    client = memory_pinecone()
     embeddings = fake_embeddings()
     build_index(client, embeddings, collection="kb_test", folder=PROJECT_HELP)
     search = HelpSearch(client, embeddings, collection="kb_test", min_score=0.6)
@@ -119,7 +121,7 @@ def test_K6_search_returns_best_first_with_sources() -> None:
 
 def test_K7_below_cutoff_means_not_found() -> None:
     """When the best score is below the cutoff the search says not found (K7)."""
-    client = memory_qdrant()
+    client = memory_pinecone()
     embeddings = fake_embeddings()
     build_index(client, embeddings, collection="kb_test", folder=PROJECT_HELP)
     search = HelpSearch(client, embeddings, collection="kb_test", min_score=0.999)
@@ -132,8 +134,8 @@ def test_K7_below_cutoff_means_not_found() -> None:
 
 
 def test_K7_empty_index_reports_not_found() -> None:
-    """An empty collection answers not found instead of crashing (K7)."""
-    client = memory_qdrant()
+    """An empty namespace answers not found instead of crashing (K7)."""
+    client = memory_pinecone()
     search = HelpSearch(client, fake_embeddings(), collection="missing_collection")
 
     result = search.search("delivery fee")
@@ -142,11 +144,12 @@ def test_K7_empty_index_reports_not_found() -> None:
     assert result["results"] == []
 
 
-def test_K8_broken_qdrant_gives_clear_error_without_crash() -> None:
-    """A failing Qdrant returns a clear error and never raises (K8)."""
+def test_K8_broken_index_gives_clear_error_without_crash() -> None:
+    """A failing index returns a clear error and never raises (K8)."""
     class BrokenClient:
-        def collection_exists(self, collection: str) -> bool:
-            return True
+        @property
+        def config(self) -> Any:
+            raise ConnectionError("pinecone unreachable")
 
     search = HelpSearch(BrokenClient(), fake_embeddings(), collection="kb_test")
 
@@ -161,7 +164,7 @@ def test_K8_search_failure_message_offers_ticket() -> None:
     """The error message tells the customer the help center is unavailable (K8)."""
     class ExplodingStore:
         def similarity_search_with_score(self, query: str, k: int = 3):
-            raise ConnectionError("qdrant down")
+            raise ConnectionError("pinecone down")
 
     search = HelpSearch.__new__(HelpSearch)
     search.min_score = 0.6
@@ -182,7 +185,7 @@ def test_CLI_rebuild_index_reports_counts(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         "copilot.config.get_embeddings", lambda: fake_embeddings()
     )
-    client = memory_qdrant()
+    client = memory_pinecone()
     monkeypatch.setattr("copilot.config.get_vector_client", lambda: client)
 
     cli.main(["rebuild-index"])

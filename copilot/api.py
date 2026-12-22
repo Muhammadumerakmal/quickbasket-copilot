@@ -138,7 +138,7 @@ def _read_settings() -> dict[str, Any]:
         "log_path": os.getenv("QUICKBASKET_LOG", "logs/copilot.jsonl"),
         "frontend_origin": os.getenv("FRONTEND_ORIGIN", ""),
         "max_messages": int(os.getenv("MAX_MESSAGES_PER_10_MIN", "20")),
-        "collection": os.getenv("QDRANT_COLLECTION", "quickbasket_help"),
+        "collection": os.getenv("PINECONE_NAMESPACE", "quickbasket_help"),
         "min_score": float(os.getenv("MIN_SCORE", "0.6")),
     }
 

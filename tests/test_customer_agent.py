@@ -15,7 +15,7 @@ from copilot.customer_agent import (
 )
 from copilot.tickets import TicketDesk
 from copilot.knowledge import HelpSearch
-from tests.fakes import FakeChatModel, fake_embeddings, memory_qdrant
+from tests.fakes import FakeChatModel, fake_embeddings, memory_pinecone
 
 
 def test_A4_customer_tool_names_exactly_eight() -> None:
@@ -48,7 +48,7 @@ def test_A3_customer_context_has_customer_id() -> None:
 
 def test_K6_search_with_fakes_finds_exact_chunk() -> None:
     """Search with fake embeddings finds exact chunk text (K6)."""
-    client = memory_qdrant()
+    client = memory_pinecone()
     embeddings = fake_embeddings()
     from copilot.knowledge import load_help_pages, split_pages, build_index
 
@@ -121,7 +121,7 @@ def _api_client(tmp_path: Path, **overrides: Any) -> TestClient:
         "store": Store(db_path=str(tmp_path / "customer.sqlite")),
         "desk": TicketDesk(db_path=str(tmp_path / "tickets.sqlite")),
         "search": HelpSearch(
-            memory_qdrant(),
+            memory_pinecone(),
             fake_embeddings(),
             collection="kb_api_test",
             min_score=0.6,

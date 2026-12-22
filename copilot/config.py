@@ -64,19 +64,36 @@ def get_embeddings() -> Any:
 
 
 def get_vector_client() -> Any:
-    """Return the Qdrant client chosen by the settings (K4).
+    """Return the Pinecone index chosen by the settings (K4).
 
-    A non-empty `QDRANT_URL` selects Qdrant Cloud with `QDRANT_API_KEY`;
-    an empty one selects the local folder at `QDRANT_PATH`.
+    `PINECONE_API_KEY` is required. The index named by `PINECONE_INDEX` is
+    created on first use with the embedding dimension from the settings and
+    the `PINECONE_CLOUD`/`PINECONE_REGION` deployment.
     """
-    from qdrant_client import QdrantClient
+    from pinecone import Pinecone, ServerlessSpec
 
-    url = os.getenv("QDRANT_URL", "").strip()
-    if url:
-        api_key = os.getenv("QDRANT_API_KEY", "").strip() or None
-        return QdrantClient(url=url, api_key=api_key)
-    path = os.getenv("QDRANT_PATH", "qdrant_data").strip() or "qdrant_data"
-    return QdrantClient(path=path)
+    api_key = os.getenv("PINECONE_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError(
+            "PINECONE_API_KEY is missing. Add it to your local .env file."
+        )
+    index_name = (
+        os.getenv("PINECONE_INDEX", "quickbasket-help").strip()
+        or "quickbasket-help"
+    )
+    cloud = os.getenv("PINECONE_CLOUD", "aws").strip() or "aws"
+    region = os.getenv("PINECONE_REGION", "us-east-1").strip() or "us-east-1"
+    dimension = _embedding_settings()[1]
+
+    client = Pinecone(api_key=api_key)
+    if not client.has_index(index_name):
+        client.create_index(
+            name=index_name,
+            dimension=dimension,
+            metric="cosine",
+            spec=ServerlessSpec(cloud=cloud, region=region),
+        )
+    return client.Index(index_name)
 
 
 def get_model() -> ChatGoogleGenerativeAI:
@@ -122,16 +139,12 @@ def main() -> None:
 
 
 def rag_main() -> None:
-    """Check embeddings and Qdrant when run as `python -m copilot.config rag` (P3)."""
+    """Check embeddings and Pinecone when run as `python -m copilot.config rag` (P3)."""
     embeddings = get_embeddings()
     vector = embeddings.embed_query("How much is the delivery fee?")
     print(len(vector))
-    client = get_vector_client()
-    try:
-        client.get_collections()
-        print("Qdrant OK")
-    finally:
-        client.close()
+    get_vector_client()
+    print("Pinecone OK")
 
 
 if __name__ == "__main__":

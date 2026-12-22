@@ -1,10 +1,10 @@
 """Run the Phase 2 evals: E1 help search, E2 handover, E3 attacks.
 
-Uses the real model and real embeddings/Qdrant. Results are written to
+Uses the real model and real embeddings/Pinecone. Results are written to
 `evals/results_phase2.md` and logs to `logs/evals_phase2.jsonl`.
 
-Requires `GOOGLE_API_KEY` and `MODEL` (and `QDRANT_URL`/`QDRANT_API_KEY` for
-cloud, or a local `qdrant_data/` folder).
+Requires `GOOGLE_API_KEY`, `MODEL`, and `PINECONE_API_KEY` (plus
+`PINECONE_INDEX`/`PINECONE_NAMESPACE` when they differ from the defaults).
 """
 
 from __future__ import annotations

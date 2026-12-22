@@ -1,4 +1,4 @@
-"""Help center knowledge base: pages, chunks, Qdrant index, and search (K1-K8).
+"""Help center knowledge base: pages, chunks, Pinecone index, and search (K1-K8).
 
 The help pages in `data/help/` are the only source for customer help answers
 (X5). Pages are split at `## ` headings and by size, embedded with the model
@@ -15,7 +15,7 @@ from typing import Any
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_qdrant import QdrantVectorStore
+from langchain_pinecone import PineconeVectorStore
 
 
 SEARCH_RESULTS_LIMIT = 3
@@ -112,32 +112,39 @@ def split_pages(pages: list[Document], max_chars: int = 800) -> list[Document]:
     return chunks
 
 
+def _vector_store(client: Any, embeddings: Any, collection: str) -> Any:
+    """Wrap a Pinecone index in the LangChain store, namespaced by collection (K4)."""
+    return PineconeVectorStore(
+        index=client,
+        embedding=embeddings,
+        namespace=collection,
+    )
+
+
 def build_index(
     client: Any,
     embeddings: Any,
     collection: str = "quickbasket_help",
     folder: str | Path = "data/help",
 ) -> dict[str, int]:
-    """Delete and rebuild the Qdrant help collection from the pages (K5).
+    """Delete and rebuild the Pinecone help namespace from the pages (K5).
 
     Returns `{"pages": int, "chunks": int}`; running it twice gives the same
-    numbers because the collection is removed before it is recreated.
+    numbers because the namespace is cleared first and every chunk keeps a
+    stable id, so nothing is stored twice.
     """
     pages = load_help_pages(folder)
     chunks = split_pages(pages)
-    from qdrant_client.models import Distance, VectorParams
-
-    vector_size = len(embeddings.embed_query("dimension probe"))
-    client.recreate_collection(
-        collection_name=collection,
-        vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+    store = _vector_store(client, embeddings, collection)
+    try:
+        store.delete(delete_all=True)
+    except Exception:
+        # A namespace that has never been written has nothing to clear yet.
+        pass
+    store.add_documents(
+        chunks,
+        ids=[f"chunk-{position}" for position in range(len(chunks))],
     )
-    store = QdrantVectorStore(
-        client=client,
-        collection_name=collection,
-        embedding=embeddings,
-    )
-    store.add_documents(chunks)
     return {"pages": len(pages), "chunks": len(chunks)}
 
 
@@ -151,16 +158,12 @@ class HelpSearch:
         collection: str = "quickbasket_help",
         min_score: float = 0.6,
     ) -> None:
-        """Wrap one Qdrant collection with the score cutoff from the settings."""
+        """Wrap one Pinecone namespace with the score cutoff from the settings."""
         self.min_score = float(min_score)
         self._error: str | None = None
         self._store: Any = None
         try:
-            self._store = QdrantVectorStore(
-                client=client,
-                collection_name=collection,
-                embedding=embeddings,
-            )
+            self._store = _vector_store(client, embeddings, collection)
         except Exception:
             self._store = None
 
@@ -168,7 +171,7 @@ class HelpSearch:
         """Return `{"found", "results", "error"}` with at most 3 results (K6).
 
         `found` is False when the best score is below the cutoff (K7) or when
-        Qdrant cannot be reached (K8); a failing help center never crashes the
+        Pinecone cannot be reached (K8); a failing help center never crashes the
         caller.
         """
         if self._store is None:

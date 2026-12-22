@@ -9,7 +9,7 @@ from langchain.agents import create_agent
 from langchain.tools import tool
 
 from copilot import config
-from tests.fakes import FakeChatModel, fake_embeddings, memory_qdrant
+from tests.fakes import FakeChatModel, fake_embeddings, memory_pinecone
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +101,7 @@ def test_S4_model_configuration_rejects_missing_settings(monkeypatch: Any) -> No
 
 def test_P1_phase2_packages_importable() -> None:
     """Phase 2 packages import and langchain-community is absent (P1)."""
-    import langchain_qdrant  # noqa: F401
+    import langchain_pinecone  # noqa: F401
     import langchain_text_splitters  # noqa: F401
     import fastapi  # noqa: F401
     import uvicorn  # noqa: F401
@@ -129,36 +129,34 @@ def test_P4_fake_embeddings_deterministic() -> None:
     assert first != other
 
 
-def test_P4_memory_qdrant_stores_points() -> None:
-    """The in-memory Qdrant client creates a collection and counts points (P4)."""
-    from qdrant_client import QdrantClient
-    from qdrant_client.models import Distance, PointStruct, VectorParams
-
-    client = memory_qdrant()
-    client.create_collection(
-        "setup_test", vectors_config=VectorParams(size=64, distance=Distance.COSINE)
-    )
+def test_P4_memory_pinecone_stores_vectors() -> None:
+    """The in-memory Pinecone index upserts, counts, and queries vectors (P4)."""
+    client = memory_pinecone()
     client.upsert(
-        "setup_test",
-        points=[PointStruct(id=1, vector=[0.1] * 64, payload={"source": "test"})],
+        vectors=[("point-1", [0.1] * 64, {"source": "test"})],
+        namespace="setup_test",
     )
-    count = client.count("setup_test", exact=True).count
 
-    assert isinstance(client, QdrantClient)
-    assert count == 1
+    assert client.count("setup_test").count == 1
+    matches = client.query(
+        vector=[0.1] * 64, top_k=1, namespace="setup_test"
+    )["matches"]
+    assert matches[0]["id"] == "point-1"
+    assert matches[0]["score"] > 0.99
+    assert matches[0]["metadata"]["source"] == "test"
 
 
 def test_P2_phase2_settings_read_from_environment(monkeypatch: Any) -> None:
     """Phase 2 settings are read from the environment with the documented defaults (P2)."""
     monkeypatch.setenv("EMBEDDING_MODEL", "gemini-embedding-001")
     monkeypatch.setenv("EMBEDDING_DIM", "768")
-    monkeypatch.setenv("QDRANT_COLLECTION", "quickbasket_help")
+    monkeypatch.setenv("PINECONE_NAMESPACE", "quickbasket_help")
     monkeypatch.setenv("MIN_SCORE", "0.6")
     monkeypatch.setenv("DB_PATH", "db/quickbasket.db")
     monkeypatch.setenv("MAX_MESSAGES_PER_10_MIN", "20")
 
     assert config._embedding_settings() == ("gemini-embedding-001", 768)
-    assert os.getenv("QDRANT_COLLECTION") == "quickbasket_help"
+    assert os.getenv("PINECONE_NAMESPACE") == "quickbasket_help"
     assert float(os.getenv("MIN_SCORE")) == 0.6
     assert os.getenv("DB_PATH") == "db/quickbasket.db"
     assert int(os.getenv("MAX_MESSAGES_PER_10_MIN")) == 20
@@ -172,37 +170,84 @@ def test_P2_phase2_settings_read_from_environment(monkeypatch: Any) -> None:
         raise AssertionError("EMBEDDING_DIM must be validated")
 
 
-def test_P3_get_vector_client_uses_local_path(monkeypatch: Any, tmp_path: Any) -> None:
-    """Empty QDRANT_URL selects the local folder client (K4)."""
-    monkeypatch.delenv("QDRANT_URL", raising=False)
-    monkeypatch.delenv("QDRANT_API_KEY", raising=False)
-    monkeypatch.setenv("QDRANT_PATH", str(tmp_path / "qdrant_local"))
+def test_P3_get_vector_client_requires_api_key(monkeypatch: Any) -> None:
+    """A missing PINECONE_API_KEY fails clearly before any request (K4)."""
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+
+    try:
+        config.get_vector_client()
+    except ValueError as error:
+        assert "PINECONE_API_KEY" in str(error)
+    else:
+        raise AssertionError("get_vector_client() should reject a missing API key")
+
+
+def test_P3_get_vector_client_reuses_existing_index(monkeypatch: Any) -> None:
+    """An existing Pinecone index is returned without creating another (K4)."""
+    created: list[dict[str, Any]] = []
+
+    class FakePinecone:
+        def __init__(self, api_key: str) -> None:
+            self.api_key = api_key
+
+        def has_index(self, name: str) -> bool:
+            return True
+
+        def create_index(self, **kwargs: Any) -> None:
+            created.append(kwargs)
+
+        def Index(self, name: str) -> Any:
+            return {"index": name}
+
+    monkeypatch.setenv("PINECONE_API_KEY", "test-key-only")
+    monkeypatch.setenv("PINECONE_INDEX", "quickbasket-help")
+    monkeypatch.setattr("pinecone.Pinecone", FakePinecone)
 
     client = config.get_vector_client()
 
-    assert client.get_collections() is not None
-    client.close()
+    assert client == {"index": "quickbasket-help"}
+    assert created == []
 
 
-def test_P3_get_vector_client_cloud_selection(monkeypatch: Any) -> None:
-    """A QDRANT_URL selects the cloud client without making requests (K4)."""
-    monkeypatch.setenv("QDRANT_URL", "https://example.cloud.qdrant.io:6333")
-    monkeypatch.setenv("QDRANT_API_KEY", "test-key-only")
+def test_P3_get_vector_client_creates_missing_index(monkeypatch: Any) -> None:
+    """A missing index is created with the embedding dimension and region (K4)."""
+    created: dict[str, Any] = {}
+
+    class FakePinecone:
+        def __init__(self, api_key: str) -> None:
+            self.api_key = api_key
+
+        def has_index(self, name: str) -> bool:
+            return False
+
+        def create_index(self, **kwargs: Any) -> None:
+            created.update(kwargs)
+
+        def Index(self, name: str) -> Any:
+            return {"index": name}
+
+    monkeypatch.setenv("PINECONE_API_KEY", "test-key-only")
+    monkeypatch.setenv("PINECONE_CLOUD", "gcp")
+    monkeypatch.setenv("PINECONE_REGION", "us-central1")
+    monkeypatch.setattr("pinecone.Pinecone", FakePinecone)
 
     client = config.get_vector_client()
 
-    assert "example.cloud.qdrant.io:6333" in str(client._client.rest_uri)
-    client.close()
+    assert client == {"index": "quickbasket-help"}
+    assert created["name"] == "quickbasket-help"
+    assert created["dimension"] == 768
+    assert created["metric"] == "cosine"
+    assert created["spec"].cloud == "gcp"
+    assert created["spec"].region == "us-central1"
 
 
 def test_P3_rag_check_prints_embedding_length(monkeypatch: Any, capsys: Any) -> None:
-    """The rag check prints one embedding length and Qdrant OK using fakes (P3)."""
+    """The rag check prints one embedding length and Pinecone OK using fakes (P3)."""
     monkeypatch.setattr(config, "get_embeddings", lambda: fake_embeddings())
-    monkeypatch.delenv("QDRANT_URL", raising=False)
-    monkeypatch.setenv("QDRANT_PATH", "qdrant_data_rag_check")
+    monkeypatch.setattr(config, "get_vector_client", lambda: object())
 
     config.rag_main()
 
     out = capsys.readouterr().out
     assert "64" in out
-    assert "Qdrant OK" in out
+    assert "Pinecone OK" in out
