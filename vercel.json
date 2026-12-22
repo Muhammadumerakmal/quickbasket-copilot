@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "buildCommand": "uv sync --frozen",
+  "routes": [
+    { "src": "/(.*)", "dest": "copilot/api.py" }
+  ],
+  "env": {
+    "PYTHONPATH": "."
+  }
+}
