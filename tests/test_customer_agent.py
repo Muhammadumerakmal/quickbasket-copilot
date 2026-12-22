@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 from fastapi.testclient import TestClient
 
 from copilot.customer_agent import (
@@ -12,7 +15,7 @@ from copilot.customer_agent import (
 )
 from copilot.tickets import TicketDesk
 from copilot.knowledge import HelpSearch
-from tests.fakes import fake_embeddings, memory_qdrant
+from tests.fakes import FakeChatModel, fake_embeddings, memory_qdrant
 
 
 def test_A4_customer_tool_names_exactly_eight() -> None:
@@ -108,30 +111,39 @@ def test_ticket_desk_create_with_refund() -> None:
     desk.close()
 
 
-def test_API_health_endpoint() -> None:
-    """GET /api/health returns ok (A8)."""
+def _api_client(tmp_path: Path, **overrides: Any) -> TestClient:
+    """Build the customer API with fakes only, so no Gemini key is needed."""
     from copilot.api import create_app
+    from copilot.store import Store
 
-    app = create_app(store=None, desk=None, search=None, customers=None, model=None)
-    client = TestClient(app)
+    options: dict[str, Any] = {
+        "model": FakeChatModel(responses=[]),
+        "store": Store(db_path=str(tmp_path / "customer.sqlite")),
+        "desk": TicketDesk(db_path=str(tmp_path / "tickets.sqlite")),
+        "search": HelpSearch(
+            memory_qdrant(),
+            fake_embeddings(),
+            collection="kb_api_test",
+            min_score=0.6,
+        ),
+        "log_path": str(tmp_path / "api.jsonl"),
+    }
+    options.update(overrides)
+    return TestClient(create_app(**options))
+
+
+def test_API_health_endpoint(tmp_path: Path) -> None:
+    """GET /api/health returns ok (A8)."""
+    client = _api_client(tmp_path)
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_API_login_wrong_credentials_401() -> None:
+def test_API_login_wrong_credentials_401(tmp_path: Path) -> None:
     """POST /api/login with wrong credentials returns 401 (A1, A2)."""
-    from copilot.api import create_app
-
     customers = {"C-101": {"name": "Ayesha", "phone": "0300-1234567"}}
-    app = create_app(
-        store=None,
-        desk=None,
-        search=None,
-        customers=customers,
-        model=None,
-    )
-    client = TestClient(app)
+    client = _api_client(tmp_path, customers=customers)
     response = client.post("/api/login", json={"customer_id": "C-999", "last4": "4567"})
     assert response.status_code == 401
     assert response.json()["detail"] == "Wrong customer ID or digits."
@@ -139,19 +151,10 @@ def test_API_login_wrong_credentials_401() -> None:
     assert response.status_code == 401
 
 
-def test_API_login_success_returns_token() -> None:
+def test_API_login_success_returns_token(tmp_path: Path) -> None:
     """POST /api/login with correct credentials returns a token (A2)."""
-    from copilot.api import create_app
-
     customers = {"C-101": {"name": "Ayesha Siddiqui", "phone": "0300-1234567"}}
-    app = create_app(
-        store=None,
-        desk=None,
-        search=None,
-        customers=customers,
-        model=None,
-    )
-    client = TestClient(app)
+    client = _api_client(tmp_path, customers=customers)
     response = client.post("/api/login", json={"customer_id": "C-101", "last4": "4567"})
     assert response.status_code == 200
     data = response.json()
@@ -160,33 +163,24 @@ def test_API_login_success_returns_token() -> None:
     assert data["name"] == "Ayesha Siddiqui"
 
 
-def test_API_chat_requires_auth() -> None:
+def test_API_chat_requires_auth(tmp_path: Path) -> None:
     """POST /api/chat without token returns 401 (A10)."""
-    from copilot.api import create_app
-
-    app = create_app(store=None, desk=None, search=None, customers=None, model=None)
-    client = TestClient(app)
+    client = _api_client(tmp_path)
     response = client.post(
         "/api/chat", json={"chat_id": "chat-1", "message": "Hello"}
     )
     assert response.status_code == 401
 
 
-def test_API_logout_requires_auth() -> None:
+def test_API_logout_requires_auth(tmp_path: Path) -> None:
     """POST /api/logout without token returns 401 (A2)."""
-    from copilot.api import create_app
-
-    app = create_app(store=None, desk=None, search=None, customers=None, model=None)
-    client = TestClient(app)
+    client = _api_client(tmp_path)
     response = client.post("/api/logout")
     assert response.status_code == 401
 
 
-def test_API_tickets_requires_auth() -> None:
+def test_API_tickets_requires_auth(tmp_path: Path) -> None:
     """GET /api/tickets without token returns 401 (A10)."""
-    from copilot.api import create_app
-
-    app = create_app(store=None, desk=None, search=None, customers=None, model=None)
-    client = TestClient(app)
+    client = _api_client(tmp_path)
     response = client.get("/api/tickets")
     assert response.status_code == 401
