@@ -78,7 +78,8 @@ def get_vector_client() -> Any:
             "PINECONE_API_KEY is missing. Add it to your local .env file."
         )
     index_name = (
-        os.getenv("PINECONE_INDEX", "quickbasket-help").strip()
+        os.getenv("PINECONE_INDEX", "").strip()
+        or os.getenv("PINECONE_INDEX_NAME", "").strip()
         or "quickbasket-help"
     )
     cloud = os.getenv("PINECONE_CLOUD", "aws").strip() or "aws"
@@ -139,11 +140,14 @@ def main() -> None:
 
 
 def rag_main() -> None:
-    """Check embeddings and Pinecone when run as `python -m copilot.config rag` (P3)."""
+    """Check embeddings and the vector store when run as `python -m copilot.config rag` (P3)."""
     embeddings = get_embeddings()
     vector = embeddings.embed_query("How much is the delivery fee?")
     print(len(vector))
-    get_vector_client()
+    client = get_vector_client()
+    close = getattr(client, "close", None)
+    if callable(close):
+        close()
     print("Pinecone OK")
 
 

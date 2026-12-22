@@ -14,23 +14,26 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Header, status
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
-from copilot.config import get_embeddings, get_model, get_vector_client, store_today
+from copilot.config import get_embeddings, get_model, get_vector_client
 from copilot.customer_agent import (
-    CustomerContext,
+    _customer_order_ids,
     build_customer_agent,
-    check_login,
     chat_once,
+    check_login,
     load_customers,
 )
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event
-from copilot.store import Store
-from copilot.tickets import REASONS, TicketDesk, detect_handover
-from copilot.triage import TicketTriage, triage_message
+from copilot.safety import mask_pii
+from copilot.store import Store, normalize_order_id
+from copilot.tickets import REASONS, TicketDesk, _higher_priority, detect_handover
+from copilot.triage import triage_message
 
 _LOGIN_WINDOW_SECONDS = 600
 
@@ -60,7 +63,9 @@ class _RateWindow:
 class _Auth:
     """In-memory sessions, per-customer rate limits, and login lockouts."""
 
-    def __init__(self, max_messages: int, window_seconds: int = _LOGIN_WINDOW_SECONDS) -> None:
+    def __init__(
+        self, max_messages: int, window_seconds: int = _LOGIN_WINDOW_SECONDS
+    ) -> None:
         self.max_messages = max_messages
         self.window_seconds = window_seconds
         self.sessions: dict[str, _Session] = {}
@@ -71,7 +76,9 @@ class _Auth:
 
     def create_session(self, customer_id: str) -> str:
         token = secrets.token_urlsafe(32)
-        session = _Session(token=token, customer_id=customer_id, created_at=time.time())
+        session = _Session(
+            token=token, customer_id=customer_id, created_at=time.time()
+        )
         self.sessions[token] = session
         self.token_to_customer[customer_id] = token
         return token
@@ -95,7 +102,8 @@ class _Auth:
             return False
         session = self.sessions.pop(parts[1], None)
         if session is not None:
-            self.token_to_customer.pop(session.customer_id, None)
+            if self.token_to_customer.get(session.customer_id) == parts[1]:
+                self.token_to_customer.pop(session.customer_id, None)
             return True
         return False
 
@@ -120,6 +128,9 @@ class _Auth:
         attempts.append(now)
         return len(attempts)
 
+    def clear_login_attempts(self, customer_id: str) -> None:
+        self.login_attempts.pop(customer_id, None)
+
     def is_locked(self, customer_id: str) -> bool:
         now = time.time()
         lock_until = self.login_locks.get(customer_id, 0.0)
@@ -137,12 +148,17 @@ def _read_settings() -> dict[str, Any]:
     on_vercel = bool(os.getenv("VERCEL"))
     default_db = "/tmp/quickbasket.db" if on_vercel else "db/quickbasket.db"
     default_log = "/tmp/copilot.jsonl" if on_vercel else "logs/copilot.jsonl"
+    collection = (
+        os.getenv("PINECONE_NAMESPACE", "").strip()
+        or os.getenv("QDRANT_COLLECTION", "").strip()
+        or "quickbasket_help"
+    )
     return {
         "db_path": os.getenv("DB_PATH", default_db),
         "log_path": os.getenv("QUICKBASKET_LOG", default_log),
-        "frontend_origin": os.getenv("FRONTEND_ORIGIN", ""),
+        "frontend_origin": os.getenv("FRONTEND_ORIGIN", "http://localhost:3000"),
         "max_messages": int(os.getenv("MAX_MESSAGES_PER_10_MIN", "20")),
-        "collection": os.getenv("PINECONE_NAMESPACE", "quickbasket_help"),
+        "collection": collection,
         "min_score": float(os.getenv("MIN_SCORE", "0.6")),
     }
 
@@ -156,6 +172,7 @@ def create_app(
     log_path: str | None = None,
     frontend_origin: str | None = None,
     max_messages: int | None = None,
+    checkpointer: Any = None,
 ) -> FastAPI:
     """Build the FastAPI customer-assistant API (A8).
 
@@ -179,16 +196,40 @@ def create_app(
     if customers is None:
         customers = load_customers()
     resolved_log_path = log_path or settings["log_path"]
-    resolved_frontend = frontend_origin or settings["frontend_origin"]
-    resolved_max = max_messages if max_messages is not None else settings["max_messages"]
+    resolved_frontend = (
+        settings["frontend_origin"]
+        if frontend_origin is None
+        else frontend_origin
+    )
+    resolved_max = (
+        max_messages if max_messages is not None else settings["max_messages"]
+    )
 
     auth = _Auth(max_messages=resolved_max)
+    # A6: one shared checkpointer across requests; thread_id="customer_id:chat_id"
+    # isolates conversations per customer and per chat.
+    saver = checkpointer if checkpointer is not None else InMemorySaver()
+    agent = build_customer_agent(
+        model=model,
+        store=store,
+        desk=desk,
+        search=search,
+        customers=customers,
+        checkpointer=saver,
+        log_path=resolved_log_path,
+    )
+
     app = FastAPI(title="QuickBasket Customer Assistant")
 
-    if resolved_frontend:
+    origins = [
+        origin.strip()
+        for origin in str(resolved_frontend).split(",")
+        if origin.strip()
+    ]
+    if origins:
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=[resolved_frontend],
+            allow_origins=origins,
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
@@ -199,7 +240,7 @@ def create_app(
         if customer_id is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Wrong customer ID or digits.",
+                detail="Invalid or missing session token.",
             )
         return customer_id
 
@@ -209,7 +250,7 @@ def create_app(
 
     @app.post("/api/login")
     def login(request: LoginRequest) -> Any:
-        customer_id = request.customer_id
+        customer_id = request.customer_id.strip()
         if auth.is_locked(customer_id):
             log_event(
                 resolved_log_path,
@@ -220,7 +261,7 @@ def create_app(
             )
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many wrong attempts. Try again later.",
+                detail="Too many wrong login attempts. Please wait 10 minutes and try again.",
             )
         ok = check_login(customers, customer_id, request.last4)
         if not ok:
@@ -238,6 +279,7 @@ def create_app(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Wrong customer ID or digits.",
             )
+        auth.clear_login_attempts(customer_id)
         token = auth.create_session(customer_id)
         customer = customers[customer_id]
         log_event(
@@ -258,6 +300,7 @@ def create_app(
         authorization: str | None = Header(None),
         customer_id: str = Depends(require_customer),
     ) -> dict[str, bool]:
+        del customer_id
         return {"ok": auth.invalidate_token(authorization)}
 
     @app.post("/api/chat")
@@ -269,7 +312,7 @@ def create_app(
         if customer_id is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Wrong customer ID or digits.",
+                detail="Invalid or missing session token.",
             )
         if not auth.check_rate(customer_id):
             log_event(
@@ -280,47 +323,75 @@ def create_app(
             )
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many messages. Wait a few minutes and try again.",
+                detail="Too many messages. Please wait a few minutes and try again.",
             )
 
-        agent = build_customer_agent(
-            model=model,
-            store=store,
-            desk=desk,
-            search=search,
-            customers=customers,
-            log_path=resolved_log_path,
-        )
+        thread_id = f"{customer_id}:{request.chat_id}"
 
         # T4: handover detection before the agent runs.
         handover_reason = detect_handover(request.message)
         handover_ticket: dict[str, Any] | None = None
         if handover_reason is not None:
-            reason_priority = dict(REASONS)
+            reason_priority = REASONS[handover_reason]
+            category = "other"
+            priority = reason_priority
+            linked_order_id: str | None = None
             try:
                 triage = triage_message(request.message, model)
                 category = triage.category or "other"
-                priority = triage.priority if triage.priority else reason_priority[handover_reason]
+                priority = _higher_priority(reason_priority, triage.priority)
+                if triage.order_id:
+                    normalized = normalize_order_id(triage.order_id)
+                    own = _customer_order_ids(customers, customer_id)
+                    if normalized and normalized.casefold() in {
+                        o.casefold() for o in own
+                    }:
+                        linked_order_id = normalized
             except Exception:
                 category = "other"
-                priority = reason_priority[handover_reason]
+                priority = reason_priority
+
+            clean_summary = " ".join(mask_pii(request.message).split())[:200]
+            if not clean_summary:
+                clean_summary = f"Customer handover ({handover_reason})"
             handover_ticket = desk.create(
                 customer_id=customer_id,
                 reason=handover_reason,
-                summary=" ".join(request.message.split())[:200],
+                summary=clean_summary,
                 category=category,
                 priority=priority,
+                order_id=linked_order_id,
+                chat_summary=mask_pii(request.message)[:500],
             )
-            log_event(
-                resolved_log_path,
-                "escalated",
-                level="INFO",
-                customer_id=customer_id,
-                reason=handover_reason,
-                ticket_id=handover_ticket.get("ticket_id", ""),
-            )
+            if handover_ticket.get("ok"):
+                if not handover_ticket.get("existing"):
+                    log_event(
+                        resolved_log_path,
+                        "ticket_created",
+                        thread_id=thread_id,
+                        customer_id=customer_id,
+                        ticket_id=handover_ticket["ticket_id"],
+                        reason=handover_reason,
+                        priority=priority,
+                    )
+                log_event(
+                    resolved_log_path,
+                    "escalated",
+                    level="INFO",
+                    thread_id=thread_id,
+                    customer_id=customer_id,
+                    reason=handover_reason,
+                    ticket_id=handover_ticket.get("ticket_id", ""),
+                )
 
-        result = chat_once(agent, customer_id, request.chat_id, request.message)
+        result = chat_once(
+            agent,
+            customer_id,
+            request.chat_id,
+            request.message,
+            desk=desk,
+            log_path=resolved_log_path,
+        )
 
         reply = result["reply"]
         ticket = result["ticket"] or (
@@ -337,13 +408,6 @@ def create_app(
                 "Our team replies within 24 hours."
             ).strip()
 
-        log_event(
-            resolved_log_path,
-            "message_out",
-            thread_id=f"{customer_id}:{request.chat_id}",
-            customer_id=customer_id,
-            text=reply,
-        )
         return {
             "chat_id": request.chat_id,
             "reply": reply,
@@ -360,8 +424,6 @@ def create_app(
 
 def _config_error_app(detail: str) -> FastAPI:
     """Return a minimal app that reports missing settings instead of crashing."""
-    from fastapi.responses import JSONResponse
-
     fallback = FastAPI(title="QuickBasket Customer Assistant")
 
     @fallback.get("/{path:path}")
@@ -379,11 +441,31 @@ def _config_error_app(detail: str) -> FastAPI:
     return fallback
 
 
-try:
-    app = create_app()
-except Exception as exc:  # pragma: no cover - production needs real settings
-    # Never leave `app` as None: Vercel reports FUNCTION_INVOCATION_FAILED.
-    app = _config_error_app(
-        "Server configuration incomplete. Set GOOGLE_API_KEY, PINECONE_API_KEY, "
-        f"and related settings in the host environment ({type(exc).__name__})."
-    )
+class _LazyASGIApp:
+    """Lazy ASGI entrypoint so importing `copilot.api` stays offline-safe in tests."""
+
+    def __init__(self) -> None:
+        self._app: Any = None
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if self._app is None:
+            try:
+                self._app = create_app()
+            except Exception as exc:  # pragma: no cover - missing host settings
+                self._app = _config_error_app(
+                    "Server configuration incomplete. Set GOOGLE_API_KEY, "
+                    f"PINECONE_API_KEY, and related settings ({type(exc).__name__})."
+                )
+        await self._app(scope, receive, send)
+
+
+if os.getenv("VERCEL"):  # pragma: no cover - Vercel serverless runtime
+    try:
+        app: Any = create_app()
+    except Exception as exc:
+        app = _config_error_app(
+            "Server configuration incomplete. Set GOOGLE_API_KEY, PINECONE_API_KEY, "
+            f"and related settings in the host environment ({type(exc).__name__})."
+        )
+else:
+    app = _LazyASGIApp()

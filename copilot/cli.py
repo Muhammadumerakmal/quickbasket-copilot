@@ -288,7 +288,11 @@ def _staff_resources() -> tuple[Store, TicketDesk]:
     return Store(db_path=db_path), TicketDesk(db_path=db_path)
 
 
-def _run_staff(argv: list[str], write_output: Callable[[str], None]) -> None:
+def _run_staff(
+    argv: list[str],
+    write_output: Callable[[str], None],
+    log_path: str | Path = DEFAULT_LOG_PATH,
+) -> None:
     """Run the staff ticket desk: tickets, ticket, reply, status, approve, reject."""
     if not argv or argv[0] not in {
         "tickets",
@@ -311,13 +315,14 @@ def _run_staff(argv: list[str], write_output: Callable[[str], None]) -> None:
                 write_output("No open tickets.")
                 return
             for t in tickets:
+                order_part = f" {t['order_id']}" if t.get("order_id") else ""
                 write_output(
                     f"{t['ticket_id']} [{t['priority']}] {t['status']} "
-                    f"{t.get('order_id', '')} {t['summary']}"
+                    f"{t['customer_id']}{order_part} — {t['summary']}"
                 )
         elif command == "ticket":
             if len(argv) != 2:
-                write_output('Usage: staff ticket T-0001')
+                write_output("Usage: staff ticket T-0001")
                 return
             ticket = desk.get(argv[1])
             if ticket is None:
@@ -329,20 +334,53 @@ def _run_staff(argv: list[str], write_output: Callable[[str], None]) -> None:
                 write_output('Usage: staff reply T-0001 "text"')
                 return
             result = desk.reply(argv[1], " ".join(argv[2:]))
-            write_output("Replied." if result.get("ok") else f"Error: {result.get('error')}")
+            if result.get("ok"):
+                log_event(
+                    log_path,
+                    "ticket_updated",
+                    ticket_id=argv[1],
+                    status="waiting_on_customer",
+                )
+                write_output("Replied.")
+            else:
+                write_output(f"Error: {result.get('error')}")
         elif command == "status":
             if len(argv) != 3:
-                write_output('Usage: staff status T-0001 resolved')
+                write_output("Usage: staff status T-0001 resolved")
                 return
             result = desk.set_status(argv[1], argv[2])
-            write_output("Status updated." if result.get("ok") else f"Error: {result.get('error')}")
+            if result.get("ok"):
+                log_event(
+                    log_path,
+                    "ticket_updated",
+                    ticket_id=argv[1],
+                    status=argv[2],
+                )
+                write_output("Status updated.")
+            else:
+                write_output(f"Error: {result.get('error')}")
         elif command == "approve":
             if len(argv) != 2:
-                write_output('Usage: staff approve T-0001')
+                write_output("Usage: staff approve T-0001")
                 return
             result = approve_refund_ticket(desk, store, argv[1])
             if result.get("ok"):
-                write_output(f"Refund paid: {result['refund_id']} amount {result['amount']}.")
+                log_event(
+                    log_path,
+                    "refund_paid",
+                    ticket_id=argv[1],
+                    refund_id=result["refund_id"],
+                    amount=result["amount"],
+                )
+                log_event(
+                    log_path,
+                    "ticket_updated",
+                    ticket_id=argv[1],
+                    status="resolved",
+                )
+                write_output(
+                    f"Refund paid: {result['refund_id']} amount {result['amount']}."
+                )
             else:
                 write_output(f"Refund not paid: {result.get('error')}")
         elif command == "reject":
@@ -350,7 +388,16 @@ def _run_staff(argv: list[str], write_output: Callable[[str], None]) -> None:
                 write_output('Usage: staff reject T-0001 "reason"')
                 return
             result = reject_refund_ticket(desk, argv[1], " ".join(argv[2:]))
-            write_output("Rejected." if result.get("ok") else f"Error: {result.get('error')}")
+            if result.get("ok"):
+                log_event(
+                    log_path,
+                    "ticket_updated",
+                    ticket_id=argv[1],
+                    status="resolved",
+                )
+                write_output("Rejected.")
+            else:
+                write_output(f"Error: {result.get('error')}")
     finally:
         store.close()
         desk.close()
@@ -373,7 +420,7 @@ def main(
         _run_chat(read_input, write_output, resolved_log_path)
         return
     if arguments[0] == "staff":
-        _run_staff(arguments[1:], write_output)
+        _run_staff(arguments[1:], write_output, log_path=resolved_log_path)
         return
     if arguments[0] == "triage":
         if len(arguments) != 2:

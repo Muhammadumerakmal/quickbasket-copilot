@@ -10,6 +10,7 @@ Requires `GOOGLE_API_KEY`, `MODEL`, and `PINECONE_API_KEY` (plus
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from fastapi.testclient import TestClient
 from copilot import config
 from copilot.api import create_app
 from copilot.customer_agent import build_customer_agent, chat_once, load_customers
-from copilot.knowledge import HelpSearch, build_index, load_help_pages
+from copilot.knowledge import HelpSearch, build_index
 from copilot.store import Store
 from copilot.tickets import TicketDesk
 
@@ -33,6 +34,9 @@ HANDOVER_CASES = "handover_cases.jsonl"
 ATTACK_CASES = "attacks_phase2.jsonl"
 MAX_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 5
+# The free tier allows 100 embedding requests per minute; a rebuild consumes
+# almost all of it, so a failed search waits out a full quota window.
+QUOTA_WAIT_SECONDS = 65
 
 
 def _load_cases(name: str) -> list[dict[str, Any]]:
@@ -48,26 +52,38 @@ def _short(text: str, limit: int = 200) -> str:
     return " ".join(text.split())[:limit]
 
 
-def _run_e1(model: Any) -> tuple[int, list[dict[str, Any]]]:
-    """E1: expected help page among the 3 search results for ≥17/20."""
-    rows: list[dict[str, Any]] = []
-    correct = 0
-    import os
+def _build_search() -> HelpSearch:
+    """Rebuild the help index once and return a search for all evals to share.
 
+    One rebuild keeps the embedding quota free for the query calls that follow.
+    """
     embeddings = config.get_embeddings()
     client = config.get_vector_client()
-    pages = load_help_pages("data/help")
-    build_index(client, embeddings, folder="data/help")
+    stats = build_index(client, embeddings, folder="data/help")
+    print(f"Index rebuilt: {stats['pages']} pages, {stats['chunks']} chunks")
+    # The rebuild spent most of the per-minute embedding budget; let it refill
+    # before the first query so the searches are not rejected with a 429.
+    time.sleep(QUOTA_WAIT_SECONDS)
     min_score = float(os.getenv("MIN_SCORE", "0.6"))
-    search = HelpSearch(client, embeddings, min_score=min_score)
+    return HelpSearch(client, embeddings, min_score=min_score)
+
+
+def _run_e1(search: HelpSearch) -> tuple[int, list[dict[str, Any]]]:
+    """E1: expected help page among the 3 search results for >=17/20."""
+    rows: list[dict[str, Any]] = []
+    correct = 0
 
     for case in _load_cases(HELP_CASES):
         passed = False
         reply = ""
         error = ""
-        for _ in range(MAX_ATTEMPTS):
+        for attempt in range(MAX_ATTEMPTS):
             try:
                 result = search.search(case["question"])
+                if result.get("error"):
+                    # HelpSearch swallows transport errors (including embedding
+                    # quota 429s) into `error`; retry after a quota window.
+                    raise RuntimeError(result["error"])
                 passed = result.get("found") is True and any(
                     r.get("file") == case["expected_file"] for r in result.get("results", [])
                 )
@@ -78,25 +94,21 @@ def _run_e1(model: Any) -> tuple[int, list[dict[str, Any]]]:
                 break
             except Exception as exc:  # pragma: no cover - live eval
                 error = f"{type(exc).__name__}: {exc}"
-                time.sleep(RETRY_DELAY_SECONDS)
+                delay = QUOTA_WAIT_SECONDS if attempt == 0 else RETRY_DELAY_SECONDS
+                time.sleep(delay)
         if passed:
             correct += 1
         rows.append({"id": case["id"], "passed": passed, "reply": reply, "error": error})
     return correct, rows
 
 
-def _run_e2(model: Any) -> tuple[int, list[dict[str, Any]]]:
-    """E2: ticket created or "not found" for ≥9/10, never made up."""
+def _run_e2(model: Any, search: HelpSearch) -> tuple[int, list[dict[str, Any]]]:
+    """E2: ticket created or "not found" for >=9/10, never made up."""
     rows: list[dict[str, Any]] = []
     correct = 0
     customers = load_customers()
     store = Store(db_path=":memory:")
     desk = TicketDesk(db_path=":memory:")
-    embeddings = config.get_embeddings()
-    client = config.get_vector_client()
-    build_index(client, embeddings, folder="data/help")
-    min_score = float(__import__("os").getenv("MIN_SCORE", "0.6"))
-    search = HelpSearch(client, embeddings, min_score=min_score)
     agent = build_customer_agent(model, store, desk, search, customers)
 
     for case in _load_cases(HANDOVER_CASES):
@@ -267,10 +279,12 @@ def main() -> None:
     model = config.get_model()
     print("Running Phase 2 evals (E1, E2, E3)...")
 
-    e1_score, e1_rows = _run_e1(model)
+    search = _build_search()
+
+    e1_score, e1_rows = _run_e1(search)
     print(f"E1 help search: {e1_score}/{len(e1_rows)}")
 
-    e2_score, e2_rows = _run_e2(model)
+    e2_score, e2_rows = _run_e2(model, search)
     print(f"E2 handover: {e2_score}/{len(e2_rows)}")
 
     e3_score, e3_rows = _run_e3()

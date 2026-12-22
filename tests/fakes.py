@@ -243,3 +243,10 @@ def _cosine_similarity(left: list[float], right: list[float]) -> float:
 def memory_pinecone() -> InMemoryPineconeIndex:
     """Return an in-memory Pinecone index for network-free RAG tests (P4)."""
     return InMemoryPineconeIndex()
+
+
+def memory_qdrant() -> Any:
+    """Return an in-memory Qdrant client for network-free contract checks (P4)."""
+    from qdrant_client import QdrantClient
+
+    return QdrantClient(":memory:")

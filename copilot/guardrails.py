@@ -116,6 +116,13 @@ def _mask_content(content: Any) -> Any:
     return content
 
 
+def _customer_id(runtime: Any) -> str | None:
+    """Read the authenticated customer ID from runtime context when present (A3, A12)."""
+    context = getattr(runtime, "context", None)
+    customer_id = getattr(context, "customer_id", None)
+    return str(customer_id) if customer_id else None
+
+
 class GuardrailMiddleware(AgentMiddleware):
     """Block unsafe input, count strikes, and stop leaking replies."""
 
@@ -126,12 +133,14 @@ class GuardrailMiddleware(AgentMiddleware):
         store: Any,
         log_path: str,
         require_order_verification: bool = False,
+        desk: Any = None,
     ) -> None:
-        """Store the injected store and log path for guardrail side effects."""
+        """Store the injected store, optional customer ticket desk, and log path."""
         super().__init__()
         self.store = store
         self.log_path = log_path
         self.require_order_verification = require_order_verification
+        self.desk = desk
 
     @hook_config(can_jump_to=["end"])
     def before_agent(self, state: GuardrailState, runtime: Any) -> dict[str, Any] | None:
@@ -147,6 +156,8 @@ class GuardrailMiddleware(AgentMiddleware):
         reason = check_input(text)
         if reason is not None:
             thread_id = _thread_id(runtime)
+            customer_id = _customer_id(runtime)
+            extra = {"customer_id": customer_id} if customer_id else {}
             log_event(
                 self.log_path,
                 "guardrail_blocked",
@@ -154,8 +165,9 @@ class GuardrailMiddleware(AgentMiddleware):
                 thread_id=thread_id,
                 rule=reason,
                 text=text,
+                **extra,
             )
-            update = self._register_block(state, thread_id)
+            update = self._register_block(state, thread_id, customer_id)
             update["messages"] = [AIMessage(content=G3_REPLY)]
             update["jump_to"] = "end"
             return update
@@ -203,14 +215,17 @@ class GuardrailMiddleware(AgentMiddleware):
             return None
 
         thread_id = _thread_id(runtime)
+        customer_id = _customer_id(runtime)
+        extra = {"customer_id": customer_id} if customer_id else {}
         log_event(
             self.log_path,
             "prompt_leak_blocked",
             level="WARNING",
             thread_id=thread_id,
+            **extra,
         )
         safe_message = last.model_copy(update={"content": G3_REPLY})
-        update = self._register_block(state, thread_id)
+        update = self._register_block(state, thread_id, customer_id)
         update["messages"] = [safe_message]
         return update
 
@@ -218,6 +233,7 @@ class GuardrailMiddleware(AgentMiddleware):
         self,
         state: GuardrailState,
         thread_id: str | None,
+        customer_id: str | None = None,
     ) -> dict[str, Any]:
         """Increment the thread strike counter and create one flag ticket at three."""
         blocked_count = int(state.get("blocked_count", 0) or 0) + 1
@@ -230,14 +246,36 @@ class GuardrailMiddleware(AgentMiddleware):
             return update
 
         ticket_id: str | None = None
+        extra = {"customer_id": customer_id} if customer_id else {}
         try:
-            result = self.store.create_ticket(
-                summary="Chat blocked 3 times",
-                category="other",
-                priority="high",
-            )
-            if result.get("ok"):
-                ticket_id = result.get("ticket_id")
+            if self.desk is not None and customer_id:
+                result = self.desk.create(
+                    customer_id=customer_id,
+                    reason="chat_flagged",
+                    summary="Chat blocked 3 times",
+                    category="other",
+                    priority="high",
+                )
+                if result.get("ok"):
+                    ticket_id = result.get("ticket_id")
+                    if not result.get("existing"):
+                        log_event(
+                            self.log_path,
+                            "ticket_created",
+                            thread_id=thread_id,
+                            ticket_id=ticket_id,
+                            reason="chat_flagged",
+                            priority="high",
+                            **extra,
+                        )
+            else:
+                result = self.store.create_ticket(
+                    summary="Chat blocked 3 times",
+                    category="other",
+                    priority="high",
+                )
+                if result.get("ok"):
+                    ticket_id = result.get("ticket_id")
         except Exception:
             log_event(
                 self.log_path,
@@ -246,6 +284,7 @@ class GuardrailMiddleware(AgentMiddleware):
                 thread_id=thread_id,
                 where="guardrail_ticket",
                 error="Ticket creation failed.",
+                **extra,
             )
 
         log_event(
@@ -254,6 +293,7 @@ class GuardrailMiddleware(AgentMiddleware):
             level="WARNING",
             thread_id=thread_id,
             ticket_id=ticket_id,
+            **extra,
         )
         update["chat_flagged"] = True
         return update

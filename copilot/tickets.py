@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from copilot.safety import mask_pii
 from copilot.triage import TicketTriage, triage_message
 
 REASONS: dict[str, str] = {
@@ -117,6 +118,7 @@ _T2_FIELDS = (
     "internal_note",
     "refund_sku",
     "refund_amount",
+    "refund_reason",
 )
 
 
@@ -125,6 +127,8 @@ class TicketDesk:
 
     def __init__(self, db_path: str = ":memory:") -> None:
         self.db_path = db_path
+        if db_path != ":memory:" and not str(db_path).startswith("file:"):
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_db()
@@ -152,10 +156,17 @@ class TicketDesk:
                     staff_reply TEXT NOT NULL DEFAULT '',
                     internal_note TEXT NOT NULL DEFAULT '',
                     refund_sku TEXT,
-                    refund_amount INTEGER
+                    refund_amount INTEGER,
+                    refund_reason TEXT
                 );
                 """
             )
+            columns = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(tickets)").fetchall()
+            }
+            if "refund_reason" not in columns:
+                self._conn.execute("ALTER TABLE tickets ADD COLUMN refund_reason TEXT")
             row = self._conn.execute(
                 "SELECT value FROM counters WHERE name = 'ticket_seq'"
             ).fetchone()
@@ -201,21 +212,28 @@ class TicketDesk:
         if not 1 <= len(summary) <= 200:
             return {"ok": False, "error": "Ticket summary must contain 1 to 200 characters."}
 
+        if priority is not None and priority not in {"low", "normal", "high", "urgent"}:
+            return {"ok": False, "error": "Ticket priority is not supported."}
+
         reason_priority = REASONS[reason]
         final_priority = (
             _higher_priority(reason_priority, priority)
             if priority is not None
             else reason_priority
         )
+        safe_chat_summary = mask_pii(chat_summary)[:500]
 
         existing = self._find_open_ticket(customer_id, reason, order_id)
         if existing is not None:
+            now = _now()
+            note_text = mask_pii(summary)
             self._conn.execute(
-                "UPDATE tickets SET internal_note = internal_note || ? || ? "
+                "UPDATE tickets SET internal_note = internal_note || ? || ?, updated_at = ? "
                 "WHERE ticket_id = ?",
                 (
                     "\n",
-                    f"[{datetime.now(timezone.utc).isoformat(timespec='seconds')}] {summary}",
+                    f"[{now}] {note_text}",
+                    now,
                     existing["ticket_id"],
                 ),
             )
@@ -231,14 +249,15 @@ class TicketDesk:
         now = _now()
         refund_sku = refund.get("sku") if refund else None
         refund_amount = refund.get("amount") if refund else None
+        refund_reason = refund.get("refund_reason") if refund else None
         with self._conn:
             self._conn.execute(
                 """
                 INSERT INTO tickets
                 (ticket_id, customer_id, order_id, category, priority, status,
                  reason, summary, chat_summary, created_at, updated_at,
-                 staff_reply, internal_note, refund_sku, refund_amount)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 staff_reply, internal_note, refund_sku, refund_amount, refund_reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ticket_id,
@@ -249,13 +268,14 @@ class TicketDesk:
                     "open",
                     reason,
                     summary,
-                    chat_summary,
+                    safe_chat_summary,
                     now,
                     now,
                     "",
                     "",
                     refund_sku,
                     refund_amount,
+                    refund_reason,
                 ),
             )
         return {"ok": True, "ticket_id": ticket_id, "status": "open", "existing": False}
@@ -337,10 +357,12 @@ class TicketDesk:
         return {"ok": True}
 
     def reply(self, ticket_id: str, text: str) -> dict[str, Any]:
-        """Save the staff reply; status becomes waiting_on_customer."""
+        """Save the staff reply; status becomes waiting_on_customer (T3, T11)."""
         ticket = self.get(ticket_id)
         if ticket is None:
             return {"ok": False, "error": "Ticket not found."}
+        if ticket["status"] == "closed":
+            return {"ok": False, "error": "Closed tickets cannot be updated."}
         now = _now()
         with self._conn:
             self._conn.execute(
@@ -395,22 +417,22 @@ def approve_refund_ticket(
     model: Any | None = None,
 ) -> dict[str, Any]:
     """Re-run store.issue_refund (all rules again, R14) and resolve the ticket."""
+    del model
     ticket = desk.get(ticket_id)
     if ticket is None:
         return {"ok": False, "error": "Ticket not found."}
     if ticket["reason"] != "refund_review":
         return {"ok": False, "error": "This ticket is not a refund review."}
-    if ticket["status"] == "resolved":
+    if ticket["status"] in {"resolved", "closed"}:
         return {"ok": False, "error": "This refund ticket has already been decided."}
 
     order_id = ticket.get("order_id")
     sku = ticket.get("refund_sku")
-    reason = ticket.get("refund_reason", "damaged")
+    reason = ticket.get("refund_reason") or "damaged"
     if not order_id or not sku:
         return {"ok": False, "error": "Refund ticket is missing order or item."}
 
     result = store.issue_refund(order_id, sku, reason)
-    now = _now()
     if result.get("ok"):
         desk.set_status(ticket_id, "resolved")
         return {
@@ -418,7 +440,7 @@ def approve_refund_ticket(
             "refund_id": result["refund_id"],
             "amount": result["amount"],
         }
-    desk.set_status(ticket_id, "resolved")
+    desk.add_note(ticket_id, f"Refund approval failed: {result.get('error', 'Refund refused.')}")
     return {"ok": False, "error": result.get("error", "Refund refused.")}
 
 
@@ -431,8 +453,13 @@ def reject_refund_ticket(
     ticket = desk.get(ticket_id)
     if ticket is None:
         return {"ok": False, "error": "Ticket not found."}
-    if ticket["status"] == "resolved":
+    if ticket["reason"] != "refund_review":
+        return {"ok": False, "error": "This ticket is not a refund review."}
+    if ticket["status"] in {"resolved", "closed"}:
         return {"ok": False, "error": "This ticket has already been decided."}
-    desk.reply(ticket_id, f"Rejected: {reason}")
+    clean_reason = " ".join(reason.split())
+    if not clean_reason:
+        return {"ok": False, "error": "A rejection reason is required."}
+    desk.reply(ticket_id, f"Rejected: {clean_reason}")
     desk.set_status(ticket_id, "resolved")
     return {"ok": True}
