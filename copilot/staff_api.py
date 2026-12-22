@@ -59,6 +59,11 @@ DEFAULT_LOG_PATH = Path("logs/copilot.jsonl")
 DEFAULT_DB_PATH = Path("var/quickbasket.db")
 AUTH_SCHEME = "bearer"
 
+if os.getenv("VERCEL"):
+    # Serverless filesystems are read-only outside /tmp.
+    DEFAULT_LOG_PATH = Path("/tmp/copilot.jsonl")
+    DEFAULT_DB_PATH = Path("/tmp/quickbasket.db")
+
 
 def _usable_text(value: str) -> str | None:
     """Drop empty or underscore-only content blocks some models emit as filler."""
@@ -1076,7 +1081,27 @@ def create_app(
     return app
 
 
-# Convenience ASGI app for `uvicorn copilot.api:app`. Tests should use
+# Convenience ASGI app for `uvicorn copilot.staff_api:app`. Tests should use
 # `create_app(...)` so they can inject a fake model, temporary database, and
 # in-memory checkpointer.
-app = create_app()
+try:
+    app = create_app()
+except Exception as exc:  # pragma: no cover - never leave app unset on hosts
+    from fastapi.responses import JSONResponse
+
+    app = FastAPI(title="QuickBasket Support Copilot API")
+
+    @app.get("/{path:path}")
+    @app.get("/")
+    async def _staff_unavailable(path: str = "") -> JSONResponse:
+        del path
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "server_not_ready",
+                "detail": (
+                    "Staff API configuration incomplete "
+                    f"({type(exc).__name__}). Set required environment variables."
+                ),
+            },
+        )
