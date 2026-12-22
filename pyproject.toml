@@ -34,4 +34,4 @@ packages = ["copilot"]
 testpaths = ["tests"]
 
 [tool.vercel]
-entrypoint = "copilot.api:app"
+entrypoint = "copilot.staff_api:app"

@@ -196,6 +196,7 @@
       <div class="btn-row">
         <button class="nav-btn ghost" id="new-chat-btn">New chat</button>
         <button class="nav-btn secondary" id="my-tickets-btn">My tickets</button>
+        <button class="nav-btn secondary" id="talk-human-btn">Talk to a person</button>
         <button class="nav-btn danger" id="logout-btn">Log out</button>
       </div>
     </div>
@@ -429,6 +430,12 @@ $("my-tickets-btn").addEventListener("click", loadTicketsAndShow);
 const loadTicketsAndShow = async () => { await loadTickets(); showScreen("tickets-screen"); };
 
 $("back-to-chat-btn").addEventListener("click", () => { showScreen("chat-screen"); });
+
+$("talk-human-btn").addEventListener("click", () => {
+  if (sendLocked) return;
+  $("chat-input").value = "I want to talk to a real person";
+  sendMessage();
+});
 
 $("logout-btn").addEventListener("click", doLogout);
 </script>

@@ -94,8 +94,6 @@ def _run_e2(model: Any) -> tuple[int, list[dict[str, Any]]]:
     desk = TicketDesk(db_path=":memory:")
     embeddings = config.get_embeddings()
     client = config.get_vector_client()
-    pages = load_help_pages("data/help")
-    chunks = split_pages(pages)
     build_index(client, embeddings, folder="data/help")
     min_score = float(__import__("os").getenv("MIN_SCORE", "0.6"))
     search = HelpSearch(client, embeddings, min_score=min_score)
