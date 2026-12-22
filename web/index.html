@@ -215,7 +215,7 @@
 </div>
 
 <script>
-const API = "https://quickbasket-copilot-phase-2.vercel.app";
+const API = "https://quickbasket-copilot-two.vercel.app";
 let token = null;
 let customerId = null;
 let chatId = "chat-" + Date.now();
@@ -426,8 +426,9 @@ $("new-chat-btn").addEventListener("click", () => {
   addSystem("New chat started.");
 });
 
-$("my-tickets-btn").addEventListener("click", loadTicketsAndShow);
 const loadTicketsAndShow = async () => { await loadTickets(); showScreen("tickets-screen"); };
+
+$("my-tickets-btn").addEventListener("click", loadTicketsAndShow);
 
 $("back-to-chat-btn").addEventListener("click", () => { showScreen("chat-screen"); });
 
