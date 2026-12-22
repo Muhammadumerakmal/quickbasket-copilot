@@ -133,9 +133,13 @@ class _Auth:
 
 
 def _read_settings() -> dict[str, Any]:
+    # Vercel's filesystem is read-only outside /tmp (and /tmp is ephemeral).
+    on_vercel = bool(os.getenv("VERCEL"))
+    default_db = "/tmp/quickbasket.db" if on_vercel else "db/quickbasket.db"
+    default_log = "/tmp/copilot.jsonl" if on_vercel else "logs/copilot.jsonl"
     return {
-        "db_path": os.getenv("DB_PATH", "db/quickbasket.db"),
-        "log_path": os.getenv("QUICKBASKET_LOG", "logs/copilot.jsonl"),
+        "db_path": os.getenv("DB_PATH", default_db),
+        "log_path": os.getenv("QUICKBASKET_LOG", default_log),
         "frontend_origin": os.getenv("FRONTEND_ORIGIN", ""),
         "max_messages": int(os.getenv("MAX_MESSAGES_PER_10_MIN", "20")),
         "collection": os.getenv("PINECONE_NAMESPACE", "quickbasket_help"),
@@ -354,7 +358,32 @@ def create_app(
     return app
 
 
+def _config_error_app(detail: str) -> FastAPI:
+    """Return a minimal app that reports missing settings instead of crashing."""
+    from fastapi.responses import JSONResponse
+
+    fallback = FastAPI(title="QuickBasket Customer Assistant")
+
+    @fallback.get("/{path:path}")
+    @fallback.get("/")
+    async def _unavailable(path: str = "") -> JSONResponse:
+        del path
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "server_not_ready",
+                "detail": detail,
+            },
+        )
+
+    return fallback
+
+
 try:
     app = create_app()
-except Exception:  # pragma: no cover - production needs real settings
-    app = None
+except Exception as exc:  # pragma: no cover - production needs real settings
+    # Never leave `app` as None: Vercel reports FUNCTION_INVOCATION_FAILED.
+    app = _config_error_app(
+        "Server configuration incomplete. Set GOOGLE_API_KEY, PINECONE_API_KEY, "
+        f"and related settings in the host environment ({type(exc).__name__})."
+    )
