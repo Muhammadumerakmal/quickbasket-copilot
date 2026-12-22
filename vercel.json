@@ -1,10 +1,6 @@
 {
   "version": 2,
-  "buildCommand": "uv sync --frozen",
   "routes": [
-    { "src": "/(.*)", "dest": "/api/index.py" }
-  ],
-  "env": {
-    "PYTHONPATH": "."
-  }
+    { "src": "/(.*)", "dest": "api/index.py" }
+  ]
 }
