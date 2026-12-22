@@ -32,3 +32,6 @@ packages = ["copilot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.vercel]
+entrypoint = "copilot.api:app"

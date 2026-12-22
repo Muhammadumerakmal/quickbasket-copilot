@@ -8,3 +8,5 @@ langgraph-checkpoint-sqlite==3.2.0
 fastapi==0.168.3
 uvicorn==0.58.0
 httpx==0.29.0
+langchain-text-splitters==1.2.0
+langchain-pinecone==0.3.0
