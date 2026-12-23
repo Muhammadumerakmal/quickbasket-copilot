@@ -490,12 +490,25 @@ def _create_customer_tools(
 
             # Over Rs 1,000: create a refund-review ticket, pay nothing (T8).
             normalized_order_id = normalize_order_id(order_id) or order_id
+            review_summary = f"Refund review for {normalized_order_id} {sku}"
+            # T6: every new ticket is triaged; failure keeps reason defaults.
+            review_category = "refund"
+            review_priority = REASONS["refund_review"]
+            try:
+                triage = triage_message(review_summary, model)
+                review_category = triage.category or "refund"
+                if triage.priority and _priority_higher(
+                    triage.priority, review_priority
+                ):
+                    review_priority = triage.priority
+            except Exception:
+                pass
             ticket = desk.create(
                 customer_id=customer_id,
                 reason="refund_review",
-                summary=f"Refund review for {normalized_order_id} {sku}",
-                category="refund",
-                priority="high",
+                summary=review_summary,
+                category=review_category,
+                priority=review_priority,
                 order_id=normalized_order_id,
                 refund={"sku": sku, "amount": amount, "refund_reason": reason},
             )
@@ -518,7 +531,7 @@ def _create_customer_tools(
                         thread_id=thread_id,
                         ticket_id=ticket["ticket_id"],
                         reason="refund_review",
-                        priority="high",
+                        priority=review_priority,
                         customer_id=customer_id,
                     )
                 log_event(
@@ -528,6 +541,15 @@ def _create_customer_tools(
                     ticket_id=ticket["ticket_id"],
                     amount=amount,
                     customer_id=customer_id,
+                )
+                log_event(
+                    log_path,
+                    "escalated",
+                    level="INFO",
+                    thread_id=thread_id,
+                    customer_id=customer_id,
+                    reason="refund_review",
+                    ticket_id=ticket["ticket_id"],
                 )
                 return json.dumps(
                     {
@@ -621,16 +643,20 @@ def _create_customer_tools(
 
         # Only link an order that actually belongs to this customer (G14).
         normalized_order_id = is_own_order(customer_id, order_id) if order_id else None
+        if normalized_order_id is None and triage.order_id:
+            normalized_order_id = is_own_order(customer_id, triage.order_id)
 
+        masked_summary = mask_pii(summary)[:200]
+        masked_chat_summary = mask_pii(summary)[:500]
         try:
             result = desk.create(
                 customer_id=customer_id or "",
                 reason=reason,
-                summary=mask_pii(summary),
+                summary=masked_summary,
                 category=category,
                 priority=priority,
                 order_id=normalized_order_id,
-                chat_summary=mask_pii(summary)[:500],
+                chat_summary=masked_chat_summary,
             )
             elapsed_ms = (time.perf_counter() - started) * 1000
             log_event(
@@ -643,14 +669,24 @@ def _create_customer_tools(
                 ms=elapsed_ms,
                 **extra,
             )
-            if result.get("ok") and not result.get("existing"):
+            if result.get("ok"):
+                if not result.get("existing"):
+                    log_event(
+                        log_path,
+                        "ticket_created",
+                        thread_id=thread_id,
+                        ticket_id=result["ticket_id"],
+                        reason=reason,
+                        priority=priority,
+                        **extra,
+                    )
                 log_event(
                     log_path,
-                    "ticket_created",
+                    "escalated",
+                    level="INFO",
                     thread_id=thread_id,
-                    ticket_id=result["ticket_id"],
                     reason=reason,
-                    priority=priority,
+                    ticket_id=result["ticket_id"],
                     **extra,
                 )
             return json.dumps(result, ensure_ascii=False)

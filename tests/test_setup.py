@@ -129,6 +129,19 @@ def test_P4_fake_embeddings_deterministic() -> None:
     assert first != other
 
 
+def test_P4_fake_embeddings_batch_is_offline(monkeypatch: Any) -> None:
+    """Batch fake embeddings are deterministic and need no API key (P4)."""
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    embeddings = fake_embeddings()
+
+    first = embeddings.embed_documents(["refund policy", "delivery fee"])
+    second = embeddings.embed_documents(["refund policy", "delivery fee"])
+
+    assert first == second
+    assert len(first) == 2
+    assert all(len(vector) == 64 for vector in first)
+
+
 def test_P4_memory_pinecone_stores_vectors() -> None:
     """The in-memory Pinecone index upserts, counts, and queries vectors (P4)."""
     client = memory_pinecone()
@@ -144,6 +157,40 @@ def test_P4_memory_pinecone_stores_vectors() -> None:
     assert matches[0]["id"] == "point-1"
     assert matches[0]["score"] > 0.99
     assert matches[0]["metadata"]["source"] == "test"
+
+
+def test_PC7_memory_pinecone_namespace_isolation() -> None:
+    """The fake stores, ranks and clears vectors per namespace (PC7, K5)."""
+    client = memory_pinecone()
+    client.upsert(
+        vectors=[
+            ("point-a", [1.0, 0.0] * 32, {"source": "a"}),
+            ("point-b", [0.0, 1.0] * 32, {"source": "b"}),
+        ],
+        namespace="help_a",
+    )
+    client.upsert(
+        vectors=[("point-c", [1.0, 0.0] * 32, {"source": "c"})],
+        namespace="help_b",
+    )
+
+    assert client.count("help_a").count == 2
+    assert client.count("help_b").count == 1
+    stats = client.describe_index_stats()
+    assert stats["namespaces"]["help_a"]["vector_count"] == 2
+
+    matches = client.query(
+        vector=[1.0, 0.0] * 32, top_k=5, namespace="help_a"
+    )["matches"]
+    assert [match["id"] for match in matches] == ["point-a", "point-b"]
+    assert matches[0]["score"] > matches[1]["score"]
+
+    client.delete(ids=["point-a"], namespace="help_a")
+    assert client.count("help_a").count == 1
+
+    client.delete(delete_all=True, namespace="help_a")
+    assert client.count("help_a").count == 0
+    assert client.count("help_b").count == 1
 
 
 def test_P2_phase2_settings_read_from_environment(monkeypatch: Any) -> None:
@@ -170,6 +217,65 @@ def test_P2_phase2_settings_read_from_environment(monkeypatch: Any) -> None:
         raise AssertionError("EMBEDDING_DIM must be validated")
 
 
+def test_P2_non_positive_embedding_dim_is_rejected(monkeypatch: Any) -> None:
+    """A zero or negative EMBEDDING_DIM is rejected with a clear message (PC1)."""
+    monkeypatch.setenv("EMBEDDING_DIM", "0")
+
+    try:
+        config._embedding_settings()
+    except ValueError as error:
+        assert "EMBEDDING_DIM" in str(error)
+    else:
+        raise AssertionError("EMBEDDING_DIM must be positive")
+
+
+def test_P2_empty_embedding_model_is_rejected(monkeypatch: Any) -> None:
+    """An empty EMBEDDING_MODEL is rejected with a clear message (PC1)."""
+    monkeypatch.setenv("EMBEDDING_MODEL", "  ")
+
+    try:
+        config._embedding_settings()
+    except ValueError as error:
+        assert "EMBEDDING_MODEL" in str(error)
+    else:
+        raise AssertionError("EMBEDDING_MODEL must not be empty")
+
+
+def test_PC2_embedding_dim_and_no_task_type(monkeypatch: Any) -> None:
+    """Gemini embeddings use EMBEDDING_DIM and never set task_type (PC2, K3)."""
+    captured: dict[str, Any] = {}
+
+    class EmbeddingsStub:
+        def __init__(self, **kwargs: Any) -> None:
+            captured.update(kwargs)
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key-only")
+    monkeypatch.setenv("EMBEDDING_MODEL", "gemini-embedding-001")
+    monkeypatch.setenv("EMBEDDING_DIM", "384")
+    monkeypatch.setattr(
+        "langchain_google_genai.GoogleGenerativeAIEmbeddings", EmbeddingsStub
+    )
+
+    embeddings = config.get_embeddings()
+
+    assert isinstance(embeddings, EmbeddingsStub)
+    assert captured["model"] == "gemini-embedding-001"
+    assert captured["output_dimensionality"] == 384
+    assert "task_type" not in captured
+
+
+def test_PC2_missing_google_key_for_embeddings(monkeypatch: Any) -> None:
+    """A missing GOOGLE_API_KEY fails clearly before building embeddings (K3)."""
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    try:
+        config.get_embeddings()
+    except ValueError as error:
+        assert "GOOGLE_API_KEY" in str(error)
+    else:
+        raise AssertionError("get_embeddings() should reject a missing API key")
+
+
 def test_P3_get_vector_client_requires_api_key(monkeypatch: Any) -> None:
     """A missing PINECONE_API_KEY fails clearly before any request (K4)."""
     monkeypatch.delenv("PINECONE_API_KEY", raising=False)
@@ -178,6 +284,25 @@ def test_P3_get_vector_client_requires_api_key(monkeypatch: Any) -> None:
         config.get_vector_client()
     except ValueError as error:
         assert "PINECONE_API_KEY" in str(error)
+    else:
+        raise AssertionError("get_vector_client() should reject a missing API key")
+
+
+def test_P3_get_vector_client_requires_api_key_before_client(monkeypatch: Any) -> None:
+    """No Pinecone client is constructed when the key is missing (K4, PC3)."""
+
+    def explode(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("Pinecone must not be constructed without a key")
+
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+    monkeypatch.setattr("pinecone.Pinecone", explode)
+
+    try:
+        config.get_vector_client()
+    except ValueError as error:
+        message = str(error)
+        assert "PINECONE_API_KEY" in message
+        assert "Traceback" not in message
     else:
         raise AssertionError("get_vector_client() should reject a missing API key")
 
@@ -239,6 +364,32 @@ def test_P3_get_vector_client_creates_missing_index(monkeypatch: Any) -> None:
     assert created["metric"] == "cosine"
     assert created["spec"].cloud == "gcp"
     assert created["spec"].region == "us-central1"
+
+
+def test_P3_get_vector_client_index_name_alias(monkeypatch: Any) -> None:
+    """PINECONE_INDEX_NAME is used when PINECONE_INDEX is unset (K4, PC3)."""
+    requested: list[str] = []
+
+    class FakePinecone:
+        def __init__(self, api_key: str) -> None:
+            self.api_key = api_key
+
+        def has_index(self, name: str) -> bool:
+            requested.append(name)
+            return True
+
+        def Index(self, name: str) -> Any:
+            return {"index": name}
+
+    monkeypatch.setenv("PINECONE_API_KEY", "test-key-only")
+    monkeypatch.delenv("PINECONE_INDEX", raising=False)
+    monkeypatch.setenv("PINECONE_INDEX_NAME", "alias-index")
+    monkeypatch.setattr("pinecone.Pinecone", FakePinecone)
+
+    client = config.get_vector_client()
+
+    assert client == {"index": "alias-index"}
+    assert requested == ["alias-index"]
 
 
 def test_P3_rag_check_prints_embedding_length(monkeypatch: Any, capsys: Any) -> None:

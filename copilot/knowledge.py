@@ -164,8 +164,18 @@ class HelpSearch:
         self._store: Any = None
         try:
             self._store = _vector_store(client, embeddings, collection)
-        except Exception:
+        except Exception as error:
             self._store = None
+            self._error = type(error).__name__
+
+    @property
+    def last_error(self) -> str | None:
+        """The type of the last internal failure, for debugging only.
+
+        Only the exception class name is kept, never its message, so a host
+        name or credential can never leak. Customers see the safe message.
+        """
+        return self._error
 
     def search(self, query: str) -> dict[str, Any]:
         """Return `{"found", "results", "error"}` with at most 3 results (K6).
@@ -176,9 +186,13 @@ class HelpSearch:
         """
         if self._store is None:
             return {"found": False, "results": [], "error": SEARCH_ERROR_MESSAGE}
+        if not query or not query.strip():
+            return {"found": False, "results": [], "error": None}
+        self._error = None
         try:
             hits = self._store.similarity_search_with_score(query, k=SEARCH_RESULTS_LIMIT)
-        except Exception:
+        except Exception as error:
+            self._error = type(error).__name__
             return {"found": False, "results": [], "error": SEARCH_ERROR_MESSAGE}
 
         results = [
@@ -189,8 +203,9 @@ class HelpSearch:
                 "score": float(score),
             }
             for document, score in hits
+            if float(score) >= self.min_score
         ]
-        if not results or results[0]["score"] < self.min_score:
+        if not results:
             return {"found": False, "results": [], "error": None}
         return {"found": True, "results": results, "error": None}
 

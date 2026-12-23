@@ -1,0 +1,10 @@
+{
+  "name": "quickbasket-web-chat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/check-page.mjs",
+    "test": "node --test tests/web-chat.test.mjs"
+  }
+}

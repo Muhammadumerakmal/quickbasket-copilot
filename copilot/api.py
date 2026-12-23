@@ -148,11 +148,7 @@ def _read_settings() -> dict[str, Any]:
     on_vercel = bool(os.getenv("VERCEL"))
     default_db = "/tmp/quickbasket.db" if on_vercel else "db/quickbasket.db"
     default_log = "/tmp/copilot.jsonl" if on_vercel else "logs/copilot.jsonl"
-    collection = (
-        os.getenv("PINECONE_NAMESPACE", "").strip()
-        or os.getenv("QDRANT_COLLECTION", "").strip()
-        or "quickbasket_help"
-    )
+    collection = os.getenv("PINECONE_NAMESPACE", "").strip() or "quickbasket_help"
     return {
         "db_path": os.getenv("DB_PATH", default_db),
         "log_path": os.getenv("QUICKBASKET_LOG", default_log),

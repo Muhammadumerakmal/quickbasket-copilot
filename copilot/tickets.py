@@ -43,6 +43,19 @@ STATUSES: tuple[str, ...] = (
     "closed",
 )
 
+CATEGORIES: frozenset[str] = frozenset(
+    {
+        "order_status",
+        "refund",
+        "delivery_problem",
+        "product_question",
+        "complaint",
+        "other",
+    }
+)
+
+PRIORITIES: tuple[str, ...] = ("low", "normal", "high", "urgent")
+
 MOVES: dict[str, frozenset[str]] = {
     "open": {"in_progress", "waiting_on_customer", "resolved"},
     "in_progress": {"waiting_on_customer", "resolved"},
@@ -99,7 +112,7 @@ def _higher_priority(a: str, b: str) -> str:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 _T2_FIELDS = (
@@ -209,10 +222,13 @@ class TicketDesk:
         if reason not in REASONS:
             return {"ok": False, "error": "Ticket reason is not supported."}
 
-        if not 1 <= len(summary) <= 200:
+        if not isinstance(summary, str) or not 1 <= len(summary) <= 200:
             return {"ok": False, "error": "Ticket summary must contain 1 to 200 characters."}
 
-        if priority is not None and priority not in {"low", "normal", "high", "urgent"}:
+        if category not in CATEGORIES:
+            return {"ok": False, "error": "Ticket category is not supported."}
+
+        if priority is not None and priority not in PRIORITIES:
             return {"ok": False, "error": "Ticket priority is not supported."}
 
         reason_priority = REASONS[reason]
@@ -227,12 +243,14 @@ class TicketDesk:
         if existing is not None:
             now = _now()
             note_text = mask_pii(summary)
+            priority_after = _higher_priority(existing["priority"], final_priority)
             self._conn.execute(
-                "UPDATE tickets SET internal_note = internal_note || ? || ?, updated_at = ? "
-                "WHERE ticket_id = ?",
+                "UPDATE tickets SET internal_note = internal_note || ? || ?, "
+                "priority = ?, updated_at = ? WHERE ticket_id = ?",
                 (
                     "\n",
                     f"[{now}] {note_text}",
+                    priority_after,
                     now,
                     existing["ticket_id"],
                 ),
@@ -332,7 +350,8 @@ class TicketDesk:
             ORDER BY
                 CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
                               WHEN 'normal' THEN 2 WHEN 'low' THEN 3 END,
-                created_at ASC
+                created_at ASC,
+                ticket_id ASC
             """
         ).fetchall()
         return [self._row_to_dict(row) for row in rows]
