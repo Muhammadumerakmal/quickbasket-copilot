@@ -1,7 +1,7 @@
 # Spec: Tickets, Handover and Staff Desk
 
 - Feature: 6 Tickets, Handover and Staff Desk
-- Status: In Progress
+- Status: Done
 
 > This spec covers T1–T13 of Feature 6 and X3–X4 from `CLIENT-BRIEF-PHASE-2.md` and `TECH-REQUIREMENTS-PHASE-2.md`. Other features remain unchanged.
 
@@ -94,3 +94,4 @@ Give the customer assistant a persistent staff ticket desk: create and deduplica
 
 ## 8. Change log
 - v1 (2026-12-23): Feature 6 specification created from CLIENT-BRIEF-PHASE-2 T1–T13 and TECH-REQUIREMENTS-PHASE-2.
+- v2 (2026-12-23): Contract gaps closed for category/priority validation, duplicate priority merge, microsecond timestamps, deterministic open order, triage/escalation logs for created and refund-review tickets, triage-linked owned orders, and reply refusal on resolved/closed tickets. Ticket suite expanded to 39 tests; full suite 334 passed.

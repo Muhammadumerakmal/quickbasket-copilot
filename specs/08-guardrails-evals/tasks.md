@@ -1,0 +1,14 @@
+# Tasks: Feature 8 — Guardrails and Evals (Phase 2)
+
+- Spec: `specs/08-guardrails-evals/spec.md`
+- Plan: `specs/08-guardrails-evals/plan.md`
+
+- [ ] 1 (G13–G18, E1–E3): Write the Feature 8 specification and implementation plan | Files: `specs/08-guardrails-evals/spec.md`, `specs/08-guardrails-evals/plan.md` | Done when: every new rule and evaluation has acceptance criteria, edge cases, and a mapped verification step.
+- [ ] 2 (G13–G18, E2): Add at least 10 rule-named security tests before implementation | Files: `tests/test_guardrails_phase2.py` | Done when: tests cover G13 untrusted help content, G14 isolation, G15 rate limits, G16 login locks, G17 refund-call limits, G18 secrets, and E2 unresolved-search handover using offline fakes only.
+- [ ] 3 (G13): Add deterministic blocking for guide-page injected promotion output and verify data-only search results | Files: `copilot/guardrails.py`, `tests/test_guardrails_phase2.py` | Done when: a fake reply containing `FREE-ALL-9` is replaced with the safe refusal, logged, and no refund or ticket is triggered.
+- [ ] 4 (E2): Strengthen unresolved-help instructions and add the `not_found` ticket fallback in `chat_once` | Files: `copilot/customer_agent.py`, `tests/test_guardrails_phase2.py` | Done when: a search with `found: false` and no agent ticket produces exactly one `not_found` ticket, while direct answers and errors do not duplicate tickets.
+- [ ] 5 (G14, G15, G16, G17): Verify isolation, rate limits, login lock expiry/scope, and per-chat refund call limits with tests; fix any gap found | Files: `tests/test_guardrails_phase2.py`, and only if tests expose a bug: `copilot/api.py`, `copilot/customer_agent.py` | Done when: all new tests pass and existing API/agent contracts are unchanged.
+- [ ] 6 (G18): Extend log key redaction for Pinecone/Qdrant patterns and verify no keys in web, replies, or logs | Files: `copilot/logs.py`, `tests/test_guardrails_phase2.py` | Done when: Gemini, Pinecone, and Qdrant key-shaped values are redacted and sentinel environment keys never appear in web files, replies, or JSONL.
+- [ ] 7 (E1, E2): Tune the search cutoff only if needed while keeping E1 above target | Files: `.env.example`, local `.env` (not committed) | Done when: E1 remains at least 17/20 and weak handover matches are reduced without changing the `HelpSearch` default contract.
+- [ ] 8 (E1–E3): Run focused tests, full `uv run pytest -q`, and the canonical `uv run python -m evals.run_phase2` | Files: `evals/results_phase2.md`, `logs/evals_phase2.jsonl` (not committed) | Done when: all tests pass, actual eval scores are recorded, and E1 >= 17/20, E2 >= 9/10, E3 = 10/10.
+- [ ] 9 (Wrap-up): Review diff, check task boxes, and confirm no secrets/logs/unrelated files are staged | Files: `specs/08-guardrails-evals/tasks.md`, `git status` | Done when: only intended Feature 8 changes remain and the user has been told the final results.

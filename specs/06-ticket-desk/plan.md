@@ -62,7 +62,7 @@ Keep the existing `TicketDesk` SQLite repository and tighten contract gaps: vali
 | `test_T5_detect_handover_phrases_and_precedence` | T4-a, T5 | `tests/test_tickets.py` |
 | `test_T6_ticket_triage_sets_category_priority_and_order` | T6-a | `tests/test_tickets.py` |
 | `test_T6_ticket_triage_failure_keeps_ticket` | T6-b | `tests/test_tickets.py` |
-| `test_T7_duplicate_open_ticket_adds_note_and_keeps_higher_priority` | T7-a | `tests/test_tickets.py` |
+| `test_T7_duplicate_open_ticket_keeps_higher_priority` | T7-a | `tests/test_tickets.py` |
 | `test_T7_separate_customers_and_orders_get_separate_tickets` | T7-b | `tests/test_tickets.py` |
 | `test_T8_small_refund_paid_immediately_and_logged` | T8-a, T12 | `tests/test_tickets.py` |
 | `test_T8_large_eligible_refund_becomes_triage_ticket` | T8-b, T6 | `tests/test_tickets.py` |

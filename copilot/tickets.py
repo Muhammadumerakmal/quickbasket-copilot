@@ -380,8 +380,11 @@ class TicketDesk:
         ticket = self.get(ticket_id)
         if ticket is None:
             return {"ok": False, "error": "Ticket not found."}
-        if ticket["status"] == "closed":
-            return {"ok": False, "error": "Closed tickets cannot be updated."}
+        if ticket["status"] in {"resolved", "closed"}:
+            return {
+                "ok": False,
+                "error": "Resolved or closed tickets cannot receive a staff reply.",
+            }
         now = _now()
         with self._conn:
             self._conn.execute(
