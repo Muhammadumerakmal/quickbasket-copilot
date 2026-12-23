@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 PAGE = Path(__file__).resolve().parents[1] / "web" / "index.html"
+WEB_DIR = PAGE.parent
 
 
 def _html() -> str:
@@ -100,3 +101,27 @@ def test_W8_responsive_markup_and_text_only_rendering() -> None:
     assert "textContent" in html
     assert "createElement" in html
     assert 'id="tickets-list"' in html
+
+
+def test_W8_every_web_file_avoids_credentials_storage_and_remote_urls() -> None:
+    """No file served or shipped with the page holds credentials or remote assets (W8)."""
+    forbidden = (
+        "GOOGLE_API_KEY",
+        "PINECONE_API_KEY",
+        "QDRANT_API_KEY",
+        "QB-SECRET-7731",
+        "AIza",
+        "sk-",
+        "localStorage",
+        "innerHTML",
+        "secret",
+    )
+    files = sorted(path for path in WEB_DIR.rglob("*") if path.is_file())
+    assert files
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for token in forbidden:
+            assert token.lower() not in text.lower(), f"{token} found in {path}"
+        for url in re.findall(r"https?://[^\s\"'`<>)]+", text):
+            host = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
+            assert host in {"localhost", "127.0.0.1"}, f"remote URL {url} in {path}"
