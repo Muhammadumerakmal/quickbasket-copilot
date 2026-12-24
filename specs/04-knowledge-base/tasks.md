@@ -365,4 +365,4 @@ Minimum: 3 setup tests and 8 knowledge tests (the current suite already has more
 
 ## 6. Pinecone SDK installation fix
 
-- [ ] Extend the P1 setup test, replace the obsolete SDK declaration in both dependency manifests, and refresh `uv.lock`. Done when a clean `uv sync --locked` and the full test suite pass with `pinecone` as the sole provider of its import.
+- [x] Extend the P1 setup test, replace the obsolete SDK declaration in both dependency manifests, and refresh `uv.lock`. A clean locked install passed all 339 Python tests with `pinecone` as the sole provider of its import.
