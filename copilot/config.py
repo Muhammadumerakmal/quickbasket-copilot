@@ -15,6 +15,10 @@ load_dotenv()
 MODEL_REQUEST_TIMEOUT_SECONDS = 30.0
 
 
+class _ModelSettingsError(ValueError):
+    """An invalid local chat model setting with a safe command-line message."""
+
+
 def store_today() -> str:
     """Return the configured store date, defaulting to the client brief's date."""
     return os.getenv("STORE_TODAY", "2026-12-21").strip()
@@ -102,12 +106,12 @@ def get_model() -> ChatGoogleGenerativeAI:
     configure_tracing()
     api_key = os.getenv("GOOGLE_API_KEY", "").strip()
     if not api_key:
-        raise ValueError("GOOGLE_API_KEY is missing. Add it to your local .env file.")
+        raise _ModelSettingsError("GOOGLE_API_KEY is missing. Add it to your local .env file.")
 
     model_setting = os.getenv("MODEL", "").strip()
     provider, separator, model_name = model_setting.partition(":")
     if not separator or provider != "google_genai" or not model_name.strip():
-        raise ValueError(
+        raise _ModelSettingsError(
             "MODEL is missing or invalid. Use the format google_genai:MODEL-NAME."
         )
 
@@ -115,9 +119,9 @@ def get_model() -> ChatGoogleGenerativeAI:
     try:
         requests_per_minute = int(requests_per_minute_text)
     except ValueError as error:
-        raise ValueError("REQUESTS_PER_MINUTE must be a positive integer.") from error
+        raise _ModelSettingsError("REQUESTS_PER_MINUTE must be a positive integer.") from error
     if requests_per_minute <= 0:
-        raise ValueError("REQUESTS_PER_MINUTE must be a positive integer.")
+        raise _ModelSettingsError("REQUESTS_PER_MINUTE must be a positive integer.")
 
     rate_limiter = InMemoryRateLimiter(
         requests_per_second=requests_per_minute / 60,
@@ -135,7 +139,11 @@ def get_model() -> ChatGoogleGenerativeAI:
 
 def main() -> None:
     """Make one live model call when this module is run directly (S5)."""
-    response = get_model().invoke("Reply with a short QuickBasket setup confirmation.")
+    try:
+        model = get_model()
+    except _ModelSettingsError as error:
+        raise SystemExit(str(error)) from None
+    response = model.invoke("Reply with a short QuickBasket setup confirmation.")
     print(response.content)
 
 
