@@ -2,9 +2,12 @@
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from langchain.agents import create_agent
 from langchain.tools import tool
 
@@ -94,6 +97,43 @@ def test_S4_model_configuration_rejects_missing_settings(monkeypatch: Any) -> No
         assert "MODEL" in str(error)
     else:
         raise AssertionError("get_model() should reject a missing model name")
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "error_prefix"),
+    [
+        ("GOOGLE_API_KEY", "", "GOOGLE_API_KEY is missing."),
+        ("MODEL", "", "MODEL is missing or invalid."),
+        ("MODEL", "invalid", "MODEL is missing or invalid."),
+        ("REQUESTS_PER_MINUTE", "invalid", "REQUESTS_PER_MINUTE must be a positive integer."),
+        ("REQUESTS_PER_MINUTE", "0", "REQUESTS_PER_MINUTE must be a positive integer."),
+    ],
+)
+def test_S5b_model_check_reports_configuration_errors_without_traceback(
+    setting: str, value: str, error_prefix: str
+) -> None:
+    env = {
+        **os.environ,
+        "PYTHON_DOTENV_DISABLED": "1",
+        "GOOGLE_API_KEY": "test-key-only",
+        "MODEL": "google_genai:gemini-test-model",
+        "REQUESTS_PER_MINUTE": "6",
+        "LANGSMITH_TRACING": "false",
+    }
+    env[setting] = value
+    result = subprocess.run(
+        [sys.executable, "-m", "copilot.config"],
+        cwd=PROJECT_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert len(result.stderr.splitlines()) == 1
+    assert result.stderr.startswith(error_prefix)
 
 
 # --- Phase 2 setup tests (P1-P7) ---
