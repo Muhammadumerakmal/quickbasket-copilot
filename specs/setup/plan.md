@@ -45,6 +45,9 @@ None. The setup has no interactive application yet.
 | `test_S7b_fake_model_calls_tool_in_agent` | S6-a, S7-b | `tests/test_setup.py` |
 | `test_S7c_configuration_reads_environment` | S3-a, S4-c, S7-c | `tests/test_setup.py` |
 | `test_S4_model_configuration_and_missing_settings` | S4-a, S4-b | `tests/test_setup.py` |
+| `test_S5b_model_check_reports_configuration_errors_without_traceback` | S5-b | `tests/test_setup.py` |
+
+The chat smoke check presents local model settings errors at the command boundary. Callers of `get_model()` continue to receive a `ValueError` for invalid settings. The regression test runs the module in a subprocess with explicit settings and dotenv loading disabled so it makes no network request.
 
 ## 7. Risks
 - LangChain's model and agent interfaces evolve; resolve the current compatible 1.x dependencies and exercise the actual `create_agent` tool loop in the setup test.

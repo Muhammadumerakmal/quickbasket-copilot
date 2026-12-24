@@ -29,6 +29,7 @@ Prepare a reproducible Python 3.13 project foundation so developers can install 
 - S4-b: Given a missing API key or model name, when `get_model()` is called, then it raises a clear configuration error.
 - S4-c: Given a `STORE_TODAY` value, when `store_today()` is called, then it returns that value as text.
 - S5-a: Given valid credentials, when the config module is run directly, then it makes one model call and prints the reply; tests never invoke that live call.
+- S5-b: Given a missing API key, missing or invalid model name, or invalid request limit, when the config module runs its chat smoke check, then it exits with status 1 and writes one actionable line to stderr without a traceback.
 - S6-a: Given scripted fake responses, when a LangChain agent binds and calls a tool, then the fake supplies the scripted tool call and records the messages it received without network access.
 - S7-a: Given the provided fictional data, when setup tests run, then they confirm 25 orders and 20 products.
 - S7-b: Given the fake model and a test tool, when the setup agent test runs, then the tool is called and the scripted final answer is returned.
