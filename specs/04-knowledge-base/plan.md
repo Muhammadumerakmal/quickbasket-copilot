@@ -23,7 +23,7 @@ Configuration is the only place that reads environment variables or creates embe
 | `tests/test_setup.py` | Changed (additive) | Phase 2 setup and Pinecone configuration tests |
 | `tests/test_knowledge.py` | New | K1–K8, metadata and error tests |
 | `.env.example` | Changed (already updated) | Pinecone and embedding settings, no secret values |
-| `pyproject.toml` | Unchanged | `langchain-pinecone`, `pinecone-client`, `langchain-text-splitters` already declared |
+| `pyproject.toml`, `requirements.txt`, `uv.lock` | Updated | Declare the supported `pinecone` SDK alongside `langchain-pinecone` and `langchain-text-splitters` |
 | `data/help/*.md` | Read-only | 20 provided help pages |
 
 Must not change: `copilot/store.py`, `copilot/agent.py`, `copilot/safety.py`, `copilot/logs.py`, the Phase 1 tools, settings or log events, and `data/`.
@@ -35,11 +35,13 @@ Must not change: `copilot/store.py`, `copilot/agent.py`, `copilot/safety.py`, `c
 No new packages are needed for this feature:
 
 - `langchain-pinecone` (Pinecone vector store)
-- `pinecone-client` (the `pinecone` SDK: `Pinecone`, `ServerlessSpec`)
+- `pinecone` (the SDK providing `Pinecone` and `ServerlessSpec`)
 - `langchain-text-splitters` (recursive splitting)
 - `langchain-google-genai` (Gemini embeddings, already used in Phase 1)
 
 Do not add a community integration package.
+
+Keep the locked SDK version and remove the obsolete `pinecone-client` distribution from both installation paths. Extend the P1 setup test to check installed distribution metadata, then run the full suite in a clean locked environment.
 
 ### 3.2 Settings
 

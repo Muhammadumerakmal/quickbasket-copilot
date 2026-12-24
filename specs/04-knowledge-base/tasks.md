@@ -43,7 +43,7 @@ Order: K-T01 → K-T02/K-T03, K-T04 → K-T05, K-T06 → K-T07, K-T08 → K-T09 
 - [x] **Task**
 - **Depends on:** none
 - **Files:** `pyproject.toml` (verify only), `.env.example` (verify only), no code changes
-- **Work:** Confirm `langchain-pinecone`, `pinecone-client` and `langchain-text-splitters` are installed and no community integration package is present. Confirm `data/help/` has 20 Markdown pages and `evals/help_cases.jsonl` has 20 lines. Record the Phase 1 test baseline.
+- **Work:** Confirm `langchain-pinecone`, `pinecone` and `langchain-text-splitters` are installed and no community integration package is present. Confirm `data/help/` has 20 Markdown pages and `evals/help_cases.jsonl` has 20 lines. Record the Phase 1 test baseline.
 - **Tests:** regression baseline, `uv run pytest -q`
 - **Acceptance criteria:**
   - `python -c "import langchain_pinecone, langchain_text_splitters, pinecone"` succeeds.
@@ -362,3 +362,7 @@ Minimum: 3 setup tests and 8 knowledge tests (the current suite already has more
 - [ ] Real rebuild is idempotent; E1 reaches at least 17/20 when quota allows.
 - [ ] No secret appears in source, logs, results or replies.
 - [ ] The specification and plan are unchanged.
+
+## 6. Pinecone SDK installation fix
+
+- [ ] Extend the P1 setup test, replace the obsolete SDK declaration in both dependency manifests, and refresh `uv.lock`. Done when a clean `uv sync --locked` and the full test suite pass with `pinecone` as the sole provider of its import.

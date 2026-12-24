@@ -281,3 +281,4 @@ Every test is named after its rule, for example `test_K1_load_help_pages_one_doc
 
 - v1 (2026-12-21): first version for the Phase 2 brief, written against the vector store named in the original technical requirements.
 - v2 (2026-12-23): revised for Pinecone per the team lead's decision. K1–K8 are unchanged in behavior; the architecture, metadata, Pinecone configuration, error/security, testing and out-of-scope sections are expanded.
+- v3 (2026-12-24): clean installs use the `pinecone` SDK as the sole provider of the `pinecone` module. The offline setup test confirms the integration imports and the obsolete distribution is absent.
