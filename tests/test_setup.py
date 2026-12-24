@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -140,7 +141,10 @@ def test_S5b_model_check_reports_configuration_errors_without_traceback(
 
 
 def test_P1_phase2_packages_importable() -> None:
-    """Phase 2 packages import and langchain-community is absent (P1)."""
+    """Phase 2 packages import without obsolete or unsupported distributions (P1)."""
+    with pytest.raises(PackageNotFoundError):
+        version("pinecone-client")
+
     import langchain_pinecone  # noqa: F401
     import langchain_text_splitters  # noqa: F401
     import fastapi  # noqa: F401
