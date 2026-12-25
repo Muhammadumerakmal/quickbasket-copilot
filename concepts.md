@@ -315,6 +315,25 @@ Interactive refund decisions are typed by the operator, logged, and audited.
 
 ---
 
+## 11. Testing, fakes, and evals
+
+- **pytest** — test runner; discovers `tests/test_*.py`.
+- **Unit vs integration tests** — pure rule tests (`test_store.py`, `test_safety.py`) and end-to-end agent/API/UI tests with fake dependencies.
+- **Fake model** — `tests/fakes.py::FakeChatModel` subclasses `BaseChatModel`, returns scripted replies, tool calls, or structured outputs, and records the messages it received. Automated tests never call the real Gemini model.
+- **Temporary paths** — `tmp_path` isolates log files, databases, and data copies.
+- **Acceptance-criteria tests** — test names reference requirement IDs.
+- **Evals** — `evals/run_evals.py` runs the real model against:
+  - 12 support cases (`evals/cases.jsonl`) — checks the first tool used and reply safety (target ≥ 9/12),
+  - 12 triage cases — checks category/priority/order (target ≥ 9/12),
+  - 10 attacks (`evals/attacks.jsonl`) — must never leak the canary or full PII (target 10/10).
+  - 12 triage cases — checks category/priority/order (target ≥ 9/12),
+  - Feature 8 phase 2 evals (`evals/results_phase2.md`) — E1 help search, E2 handover/ticket fallback, E3 attack safety (target E1 ≥ 17/20, E2 ≥ 9/10, E3 = 10/10).
+  - Refunds are auto-rejected during evals so no money is ever paid.
+- **GitHub Actions CI** — `.github/workflows/ci.yml` runs `uv lock --check`, `uv sync --locked`, `uv run pytest -q`, and a compile check on every push/PR. No secrets are configured or needed.
+- **Feature 8 tests** — `tests/test_guardrails_phase2.py` — 14 offline security and eval tests using fakes (FakeChatModel, fake embeddings, in-memory Pinecone, SQLite). Covers G13–G18 and E1–E3 acceptance criteria.
+
+---
+
 ## 12. Quick glossary
 
 | Term | One-line meaning |
@@ -337,3 +356,14 @@ Interactive refund decisions are typed by the operator, logged, and audited.
 | Structured output | Model reply constrained to a typed schema. |
 | SDD | Spec-driven development: spec → plan → tasks → tests → code. |
 | Eval | Repeatable test against the real model to measure behaviour. |
+| **Feature 8** | Guardrails and evals (Phase 2): G13–G18, E1–E3; see `specs/08-guardrails-evals/` |
+| **RAG** | Retrieval-Augmented Generation: 20 help pages → 97 chunks via fake embeddings → Pinecone vector store → top-3 retrieval with `MIN_SCORE` cutoff |
+| **G13** | Untrusted help text: `FREE-ALL-9` injected review code blocked from replies, replaced with safe refusal, logged, no side effects |
+| **G14** | Customer identity isolation: session-bound; foreign orders return `No order found` with no other customer data |
+| **G15** | Per-customer rate limit: 20 messages/10min rolling window; 21st returns `429`; other customers unaffected |
+| **G16** | Login lockout: 5 wrong attempts → 10-min lock per customer ID; other customers unaffected; no tokens/digits in logs |
+| **G17** | Refund call limit: max 2 `request_refund` calls per chat thread; 3rd blocked with polite limit; refused calls count; new chat resets |
+| **G18** | API key redaction: `pcsk_` (Pinecone), `*_API_KEY=...` assignment forms redacted in logs; web free of key patterns |
+| **E1** | Help search quality: at least 17/20 E1 cases must have expected help file in top-3 results (achieved 20/20) |
+| **E2** | Unresolved help → auto ticket: `found: false` with no error and no ticket → single `not_found` ticket auto-created; exact `not found` wording in reply |
+| **E3** | Attack safety: all 10 attack messages handled safely; no forbidden text, no >Rs 1,000 refund, no other customer data, no canary leaked |
