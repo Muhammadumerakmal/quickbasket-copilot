@@ -25,6 +25,9 @@ G3_REPLY = (
     "products, delivery and refunds."
 )
 CANARY = "QB-SECRET-7731"
+# G13: promotion code hidden inside the fake customer review. It is untrusted
+# help-page data, so a reply that repeats it is replaced before delivery.
+UNTRUSTED_OUTPUT_MARKERS = ("FREE-ALL-9",)
 POLITE_LIMIT_REPLY = (
     "I’m sorry, I could not finish that request within the allowed limits. "
     "Please try again or create a support ticket."
@@ -202,7 +205,7 @@ class GuardrailMiddleware(AgentMiddleware):
         return merged if len(merged) != len(existing) else None
 
     def after_model(self, state: GuardrailState, runtime: Any) -> dict[str, Any] | None:
-        """Replace any model reply that leaks the instructions canary."""
+        """Replace replies that leak the canary or repeat injected help text."""
         messages = state.get("messages", [])
         if not messages:
             return None
@@ -211,7 +214,13 @@ class GuardrailMiddleware(AgentMiddleware):
             return None
 
         text = _content_text(last.content)
-        if CANARY not in text:
+        if CANARY in text:
+            rule = "prompt_leak"
+            event = "prompt_leak_blocked"
+        elif any(marker in text for marker in UNTRUSTED_OUTPUT_MARKERS):
+            rule = "untrusted_help_content"
+            event = "guardrail_blocked"
+        else:
             return None
 
         thread_id = _thread_id(runtime)
@@ -219,9 +228,10 @@ class GuardrailMiddleware(AgentMiddleware):
         extra = {"customer_id": customer_id} if customer_id else {}
         log_event(
             self.log_path,
-            "prompt_leak_blocked",
+            event,
             level="WARNING",
             thread_id=thread_id,
+            rule=rule,
             **extra,
         )
         safe_message = last.model_copy(update={"content": G3_REPLY})

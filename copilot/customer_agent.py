@@ -855,6 +855,9 @@ def chat_once(
     tool_failed = False
     tool_names_by_call_id: dict[str, str] = {}
     final_text = ""
+    search_ran = False
+    search_answered = False
+    search_queries: list[str] = []
 
     try:
         for update in agent.stream(
@@ -878,6 +881,12 @@ def chat_once(
                             name = call.get("name")
                             if call_id and isinstance(name, str):
                                 tool_names_by_call_id[call_id] = name
+                            if name == "search_help":
+                                search_ran = True
+                                arguments = call.get("args") or {}
+                                query = arguments.get("query")
+                                if isinstance(query, str):
+                                    search_queries.append(query)
                         text_parts: list[str] = []
                         content = response.content
                         if isinstance(content, str):
@@ -907,9 +916,11 @@ def chat_once(
                             if tool_name == "search_help" or (
                                 "found" in payload and "results" in payload
                             ):
+                                search_ran = True
                                 if payload.get("error"):
                                     tool_failed = True
                                 if payload.get("found"):
+                                    search_answered = True
                                     for item in payload.get("results", []):
                                         if isinstance(item, dict):
                                             src = item.get("source")
@@ -993,6 +1004,60 @@ def chat_once(
                     customer_id=customer_id,
                     where="tool_error_ticket",
                     error="Failed to create tool_error ticket.",
+                )
+
+    # E2 handover fallback: unresolved search -> single not_found ticket
+    if (
+        search_ran
+        and not search_answered
+        and ticket is None
+        and not tool_failed
+        and resolved_desk is not None
+    ):
+        try:
+            created = resolved_desk.create(
+                customer_id=customer_id,
+                reason="not_found",
+                summary=f"Help search returned no results for query: {', '.join(search_queries[:3])}",
+                category="other",
+                priority="normal",
+                chat_summary=mask_pii(message)[:500],
+            )
+            if created.get("ok"):
+                ticket = {
+                    "ticket_id": created["ticket_id"],
+                    "status": created["status"],
+                }
+                if resolved_log_path:
+                    if not created.get("existing"):
+                        log_event(
+                            resolved_log_path,
+                            "ticket_created",
+                            thread_id=thread_id,
+                            ticket_id=created["ticket_id"],
+                            reason="not_found",
+                            priority="normal",
+                            customer_id=customer_id,
+                        )
+                    log_event(
+                        resolved_log_path,
+                        "escalated",
+                        level="INFO",
+                        thread_id=thread_id,
+                        customer_id=customer_id,
+                        reason="not_found",
+                        ticket_id=created["ticket_id"],
+                    )
+        except Exception:
+            if resolved_log_path:
+                log_event(
+                    resolved_log_path,
+                    "error",
+                    level="ERROR",
+                    thread_id=thread_id,
+                    customer_id=customer_id,
+                    where="not_found_ticket",
+                    error="Failed to create not_found ticket.",
                 )
 
     if not final_text:

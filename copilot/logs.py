@@ -12,8 +12,12 @@ from copilot.safety import mask_pii
 
 
 _API_KEY_PATTERN = re.compile(
-    r"(?i)(?:" r"AI" r"za[0-9A-Za-z_-]{20,}|LSV2_[0-9A-Za-z_-]{10,}|"
-    r"(?:GOOGLE|GEMINI|LANGSMITH)_API_KEY\s*=\s*)[^\s,;]+"
+    r"(?i)(?:"
+    r"AIza[0-9A-Za-z_-]{20,}"
+    r"|lsv2_[0-9A-Za-z_-]{10,}"
+    r"|pcsk_[0-9A-Za-z_-]{10,}"
+    r"|[A-Za-z0-9_]*API_KEY\s*=\s*[^\s,;]+"
+    r")"
 )
 _BEARER_PATTERN = re.compile(r"(?i)Bearer\s+[A-Za-z0-9._~-]+")
 _EVENT_LEVELS = {
